@@ -103,7 +103,7 @@ begin
 end;
 procedure Check(Value: Boolean; const Message: string);
 begin if not Value then raise Exception.Create(Message) end;
-var Router, NestedRouter: IRouter; Routing, NestedRouting: TRouting; Global: TFilter; Resource: TResource; Parent: TParent; FinallyGlobal: TFinallyFilter; Raised: Boolean;
+var Router, NestedRouter, PatternRouter: IRouter; Routing, NestedRouting, PatternRouting: TRouting; Global: TFilter; Resource: TResource; Parent: TParent; FinallyGlobal: TFinallyFilter; Raised: Boolean;
     State: TState; Req: THttpRequest; Res: THttpResponse; Writer: TWriter;
     ServerReq: TServerRequest; Exchange: THttpExchange; Handler: IHttpHandler; Headers: THeaderFields; Input: IInputStream; Observer: TObserver;
 begin
@@ -162,6 +162,28 @@ begin
   Req := THttpRequest.Create(); Req.Method := 'GET'; Req.Path := '/parent/child/fail'; Res := THttpResponse.Create();
   NestedRouter.Dispatch(Req, Res);
   Check((Res.StatusCode = 401) and (State.Log = 'Gg'), 'global rejection skips all resource filters');
+
+  PatternRouter := NewRouter(PatternRouting);
+  PatternRouting.Get('/pattern/{first:(ab){2}}/{second:[}]+}/{third:\}x}',
+    procedure(Request: THttpRequest; Response: THttpResponse) begin Response.StatusCode := 202 end);
+  Raised := False;
+  try PatternRouting.Get('/duplicate/{id}/{id}',
+    procedure(Request: THttpRequest; Response: THttpResponse) begin end)
+  except on E: Exception do Raised := True end;
+  Check(Raised, 'duplicate capture rejected');
+  Raised := False;
+  try PatternRouting.Get('/backref/{id:(a)\1}',
+    procedure(Request: THttpRequest; Response: THttpResponse) begin end)
+  except on E: Exception do Raised := True end;
+  Check(Raised, 'numeric backreference rejected');
+  Req := THttpRequest.Create(); Req.Method := 'GET';
+  Req.Path := '/pattern/abab/}}/}x?flag&empty=&name=first&name=second'; Res := THttpResponse.Create();
+  PatternRouter.Dispatch(Req, Res);
+  Check(Res.StatusCode = 202, 'quantifier and braces match');
+  Check((Req.Parameters.GetItem('first') = 'abab') and (Req.Parameters.GetItem('second') = '}}') and
+    (Req.Parameters.GetItem('third') = '}x'), 'capture groups do not shift subsequent parameters');
+  Check((Req.Query.GetItem('flag') = '') and (Req.Query.GetItem('empty') = '') and
+    (Req.Query.GetItem('name') = 'first'), 'query flags and repeated keys');
 
   Observer := TObserver.Create(); Handler := NewHttpHandler(1048576, Router, Observer);
   Writer := TWriter.Create(); Writer.Data := TMemoryOutputStream.Create(); Writer.FailSend := True;

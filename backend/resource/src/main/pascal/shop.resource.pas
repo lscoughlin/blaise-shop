@@ -55,6 +55,7 @@ type
     Template: string;
     Regex: TRegex;
     Names: TList<string>;
+    Groups: TList<Int>;
     constructor Create(const Path: string);
     function Match(const Path: string; Params: TDictionary<string, string>): Boolean;
   end;
@@ -149,35 +150,53 @@ begin
 end;
 
 constructor TPattern.Create(const Path: string);
-var I, Start, Colon: Int; P, Name, Expr, C: string;
+var I, Start, Colon, Depth, GroupIndex, J: Int; P, Name, Expr, C: string;
+    Escaped, InClass: Boolean; PartRegex: TRegex;
 begin
-  Template := Path; Names := TList<string>.Create(); P := '^'; I := 0;
+  Template := Path; Names := TList<string>.Create(); Groups := TList<Int>.Create(); P := '^'; I := 0; GroupIndex := 1;
   while I < Length(Path) do begin
     C := Copy(Path, I, 1);
     if C = '{' then begin
-      I := I+1; Start := I;
-      while (I < Length(Path)) and (Path[I] <> '}') do I := I+1;
+      I := I+1; Start := I; Depth := 0; Escaped := False; InClass := False;
+      while I < Length(Path) do begin
+        if Escaped then begin
+          if (not InClass) and (Byte(Path[I]) >= 49) and (Byte(Path[I]) <= 57) then
+            raise Exception.Create('route expressions cannot use numeric backreferences');
+          Escaped := False;
+        end
+        else if Byte(Path[I]) = 92 then Escaped := True
+        else if InClass then begin if Path[I] = ']' then InClass := False end
+        else if Path[I] = '[' then InClass := True
+        else if Path[I] = '{' then Depth := Depth+1
+        else if Path[I] = '}' then begin
+          if Depth = 0 then Break;
+          Depth := Depth-1;
+        end;
+        I := I+1;
+      end;
       if I = Length(Path) then raise Exception.Create('unterminated route parameter');
       Name := Copy(Path, Start, I-Start); Colon := 0;
       while (Colon < Length(Name)) and (Name[Colon] <> ':') do Colon := Colon+1;
       if Colon < Length(Name) then begin Expr := Copy(Name, Colon+1, Length(Name)-Colon-1); Name := Copy(Name, 0, Colon) end
       else Expr := '[^/]+';
       if (Name = '') or (Expr = '') then raise Exception.Create('invalid route parameter');
-      Names.Add(Name); P := P + '(' + Expr + ')'; I := I+1;
+      for J := 0 to Names.Count-1 do if Names.Get(J) = Name then raise Exception.Create('duplicate route parameter');
+      PartRegex := TRegex.Create(Expr);
+      Names.Add(Name); Groups.Add(GroupIndex); GroupIndex := GroupIndex + 1 + PartRegex.GroupCount;
+      P := P + '(' + Expr + ')'; I := I+1;
     end else begin
       if (C = '.') or (C = '+') or (C = '*') or (C = '?') or (C = '(') or (C = ')') or (C = '[') or (C = ']') or (C = '^') or (C = '$') or (C = '|') or (C = '\') then P := P + '\';
       P := P + C; I := I+1;
     end;
   end;
   Regex := TRegex.Create(P + '$');
-  if Regex.GroupCount <> Names.Count then raise Exception.Create('route expressions cannot contain capturing groups');
 end;
 function TPattern.Match(const Path: string; Params: TDictionary<string, string>): Boolean;
 var M: TMatch; I: Int;
 begin
   M := Regex.Match(Path); Result := M.Success;
   if Result and (Params <> nil) then
-    for I := 0 to Names.Count-1 do Params.Add(Names.Get(I), Decode(M.GroupValue(I+1), False));
+    for I := 0 to Names.Count-1 do Params.Add(Names.Get(I), Decode(M.GroupValue(Groups.Get(I)), False));
 end;
 
 function Join(const Prefix, Path: string): string;
@@ -242,8 +261,10 @@ begin
   while Start < Length(Raw) do begin
     Q := Start; while (Q < Length(Raw)) and (Raw[Q] <> '&') do Q := Q+1;
     Part := Copy(Raw, Start, Q-Start); Eq := 0; while (Eq < Length(Part)) and (Part[Eq] <> '=') do Eq := Eq+1;
-    Key := Decode(Copy(Part, 0, Eq), True); Value := Decode(Copy(Part, Eq+1, Length(Part)-Eq-1), True);
-    Request.Query.Add(Key, Value); Start := Q+1;
+    Key := Decode(Copy(Part, 0, Eq), True);
+    if Eq < Length(Part) then Value := Decode(Copy(Part, Eq+1, Length(Part)-Eq-1), True) else Value := '';
+    if not Request.Query.ContainsKey(Key) then Request.Query.Add(Key, Value);
+    Start := Q+1;
   end;
   Selected := nil; Allow := '';
   for I := 0 to Routes.Count-1 do begin
