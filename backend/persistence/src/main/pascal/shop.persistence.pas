@@ -290,12 +290,13 @@ begin
   if not Found then raise Exception.Create('Insert did not return a vet id'); TVet(Entity).StageInsert(Id); RegisterWrittenEntity(Entity);
 end;
 procedure TVetRepository.Update(const Entity: IVet);
-var Item: TVet; Sql: string; Args: TSqlParamArray; N: Int;
+var Item: TVet; Sql: string; Args: TSqlParamArray; N: Int; Outcome: TSqlCommandResult;
 begin
   RequireTransaction(); Item := TVet(Entity); Sql := ''; SetLength(Args,0);
   if Item.FFirstName.IsDirty() then begin Sql := 'first_name=:first'; SetLength(Args,Length(Args)+1); Args[Length(Args)-1] := SqlParam('first',SqlText(Entity.FirstName)); end;
   if Item.FLastName.IsDirty() then begin if Sql <> '' then Sql := Sql+','; Sql := Sql+'last_name=:last'; SetLength(Args,Length(Args)+1); Args[Length(Args)-1] := SqlParam('last',SqlText(Entity.LastName)); end;
-  if Sql = '' then Exit; N := Length(Args); SetLength(Args,N+1); Args[N] := SqlParam('id',SqlInt64(Entity.Id)); RequireTransaction().Exec('update vets set '+Sql+' where id=:id',Args);
+  if Sql = '' then Exit; N := Length(Args); SetLength(Args,N+1); Args[N] := SqlParam('id',SqlInt64(Entity.Id)); Outcome := RequireTransaction().Exec('update vets set '+Sql+' where id=:id',Args);
+  if Outcome.HasRowsAffected and (Outcome.RowsAffected = 0) then raise Exception.Create('Vet not found');
   if Item.FFirstName.IsDirty() then Item.FFirstName.Stage(); if Item.FLastName.IsDirty() then Item.FLastName.Stage(); RegisterWrittenEntity(Entity);
 end;
 procedure TVetRepository.Delete(const Entity: IVet); var Args: TSqlParamArray; begin Args := P1(SqlParam('id',SqlInt64(Entity.Id))); RequireTransaction().Exec('delete from vets where id=:id',Args); end;
@@ -377,7 +378,7 @@ begin
   TPet(Entity).StageInsert(Id); RegisterWrittenEntity(Entity);
 end;
 procedure TPetRepository.Update(const Entity: IPet);
-var Item: TPet; Sql: string; Args: TSqlParamArray; N: Int;
+var Item: TPet; Sql: string; Args: TSqlParamArray; N: Int; Outcome: TSqlCommandResult;
 begin
   RequireTransaction(); Item := TPet(Entity); Sql := ''; SetLength(Args,0);
   if Item.FOwnerId.IsDirty() then begin Sql := 'owner_id=:owner'; SetLength(Args,Length(Args)+1); Args[Length(Args)-1] := SqlParam('owner',SqlInt64(Entity.OwnerId)); end;
@@ -385,7 +386,8 @@ begin
   if Item.FName.IsDirty() then begin if Sql <> '' then Sql := Sql+','; Sql := Sql+'name=:name'; SetLength(Args,Length(Args)+1); Args[Length(Args)-1] := SqlParam('name',SqlText(Entity.Name)); end;
   if Item.FBirthDate.IsDirty() then begin if Sql <> '' then Sql := Sql+','; Sql := Sql+'birth_date=cast(:birth as date)'; SetLength(Args,Length(Args)+1); Args[Length(Args)-1] := SqlParam('birth',PetDate(Entity)); end;
   if Sql = '' then Exit; N := Length(Args); SetLength(Args,N+1); Args[N] := SqlParam('id',SqlInt64(Entity.Id));
-  RequireTransaction().Exec('update pets set '+Sql+' where id=:id',Args);
+  Outcome := RequireTransaction().Exec('update pets set '+Sql+' where id=:id',Args);
+  if Outcome.HasRowsAffected and (Outcome.RowsAffected = 0) then raise Exception.Create('Pet not found');
   if Item.FOwnerId.IsDirty() then Item.FOwnerId.Stage(); if Item.FTypeId.IsDirty() then Item.FTypeId.Stage();
   if Item.FName.IsDirty() then Item.FName.Stage(); if Item.FBirthDate.IsDirty() then Item.FBirthDate.Stage(); RegisterWrittenEntity(Entity);
 end;
@@ -415,14 +417,15 @@ begin
   if not Found then raise Exception.Create('Insert did not return a visit id'); TVisit(Entity).StageInsert(Id); RegisterWrittenEntity(Entity);
 end;
 procedure TVisitRepository.Update(const Entity: IVisit);
-var Item: TVisit; Sql: string; Args: TSqlParamArray; N: Int;
+var Item: TVisit; Sql: string; Args: TSqlParamArray; N: Int; Outcome: TSqlCommandResult;
 begin
   RequireTransaction(); Item := TVisit(Entity); Sql := ''; SetLength(Args,0);
   if Item.FPetId.IsDirty() then begin Sql := 'pet_id=:pet'; SetLength(Args,Length(Args)+1); Args[Length(Args)-1] := SqlParam('pet',SqlInt64(Entity.PetId)); end;
   if Item.FDate.IsDirty() then begin if Sql <> '' then Sql := Sql+','; Sql := Sql+'visit_date=cast(:date as date)'; SetLength(Args,Length(Args)+1); Args[Length(Args)-1] := SqlParam('date',SqlText(Entity.Date)); end;
   if Item.FDescription.IsDirty() then begin if Sql <> '' then Sql := Sql+','; Sql := Sql+'description=:description'; SetLength(Args,Length(Args)+1); Args[Length(Args)-1] := SqlParam('description',SqlText(Entity.Description)); end;
   if Sql = '' then Exit; N := Length(Args); SetLength(Args,N+1); Args[N] := SqlParam('id',SqlInt64(Entity.Id));
-  RequireTransaction().Exec('update visits set '+Sql+' where id=:id',Args);
+  Outcome := RequireTransaction().Exec('update visits set '+Sql+' where id=:id',Args);
+  if Outcome.HasRowsAffected and (Outcome.RowsAffected = 0) then raise Exception.Create('Visit not found');
   if Item.FPetId.IsDirty() then Item.FPetId.Stage(); if Item.FDate.IsDirty() then Item.FDate.Stage(); if Item.FDescription.IsDirty() then Item.FDescription.Stage(); RegisterWrittenEntity(Entity);
 end;
 procedure TVisitRepository.Delete(const Entity: IVisit);
@@ -595,12 +598,14 @@ begin
 end;
 
 procedure TPetTypeRepository.Update(const Entity: IPetType);
-var Args: TSqlParamArray;
+var Args: TSqlParamArray; Item: TPetType; Outcome: TSqlCommandResult;
 begin
   RequireTransaction();
-  if not Entity.IsDirty() then Exit;
-  Args := P2(SqlParam('name',SqlText(Entity.Name)),SqlParam('id',SqlInt64(Entity.Id))); RequireTransaction().Exec('update pet_types set name = :name where id = :id', Args);
-  TPetType(Entity).StageUpdate(); RegisterWrittenEntity(Entity);
+  Item := TPetType(Entity);
+  if not Item.FName.IsDirty() then Exit;
+  Args := P2(SqlParam('name',SqlText(Entity.Name)),SqlParam('id',SqlInt64(Entity.Id))); Outcome := RequireTransaction().Exec('update pet_types set name = :name where id = :id', Args);
+  if Outcome.HasRowsAffected and (Outcome.RowsAffected = 0) then raise Exception.Create('Pet type not found');
+  Item.StageUpdate(); RegisterWrittenEntity(Entity);
 end;
 
 procedure TPetTypeRepository.Delete(const Entity: IPetType);
