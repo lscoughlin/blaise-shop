@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const { chromium } = require('playwright');
 
 const types = [{ id: 1, isNew: false, name: 'cat' }, { id: 2, isNew: false, name: 'dog' }];
@@ -20,7 +21,7 @@ const api = http.createServer(async (req, res) => {
   if (u.pathname === '/api/owners' && req.method === 'GET') return send(200, owners.filter(o => o.lastName.startsWith(u.searchParams.get('lastName') || '')));
   if (u.pathname === '/api/owners' && req.method === 'POST') { if (!body.firstName) return send(400, { fieldErrors: { firstName: { field: 'firstName', message: 'First name is required' } } }); const owner = { ...body, id: owners.length + 1, isNew: false, pets: [] }; owners.push(owner); return send(201, owner); }
   if (u.pathname === '/api/pettypes') return send(200, types);
-  if (u.pathname === '/api/vets') return send(200, [{ id: 1, isNew: false, firstName: 'James', lastName: 'Carter', specialties: [{ id: 1, isNew: false, name: 'surgery' }] }]);
+  if (u.pathname === '/api/vets') return send(200, [{ id: 1, isNew: false, firstName: 'Helen', lastName: 'Leary', specialties: [{ id: 1, isNew: false, name: 'radiology' }] }]);
   const owner = owners.find(o => o.id === Number(parts[3]));
   if (parts[2] === 'owner' && owner && req.method === 'GET') return send(200, owner);
   if (parts[2] === 'owners' && owner && parts.length === 4 && req.method === 'PUT') { Object.assign(owner, body, { id: owner.id, isNew: false }); return send(200, owner); }
@@ -33,60 +34,73 @@ const api = http.createServer(async (req, res) => {
 });
 
 (async () => {
-  await new Promise(resolve => api.listen(0, '127.0.0.1', resolve));
-  const portProbe = http.createServer();
-  await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
-  const port = portProbe.address().port;
-  await new Promise(resolve => portProbe.close(resolve));
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1'], { env: { ...process.env, PORT: String(port), BACKEND_ORIGIN: `http://127.0.0.1:${api.address().port}` }, stdio: 'inherit' });
+  const external = process.env.SHOP_E2E_FRONTEND_URL;
+  let base = external && external.replace(/\/$/, '');
+  let server;
+  if (!external) {
+    await new Promise(resolve => api.listen(0, '127.0.0.1', resolve));
+    const portProbe = http.createServer();
+    await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
+    const port = portProbe.address().port;
+    await new Promise(resolve => portProbe.close(resolve));
+    base = `http://127.0.0.1:${port}`;
+    server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1'], { env: { ...process.env, PORT: String(port), BACKEND_ORIGIN: `http://127.0.0.1:${api.address().port}` }, stdio: 'inherit' });
+  }
   let browser;
   try {
-    const base = `http://127.0.0.1:${port}`;
     for (let n = 0; ; n++) { try { await fetch(base); break; } catch (e) { if (n === 100) throw e; await new Promise(r => setTimeout(r, 100)); } }
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
     const page = await browser.newPage();
     page.on('pageerror', error => console.error('Browser error:', error));
     await page.goto(base + '/owners/list');
-    await page.locator('[name=filter]').fill('Frank');
+    await page.locator('[name=filter]').fill(process.env.SHOP_E2E_SEED_LAST_NAME || 'Franklin');
     await page.getByRole('button', { name: 'Find Owner' }).click();
-    await page.getByText('George Franklin').click();
-    await page.getByText('Leo').waitFor();
-    await page.getByText('Edit Pet').click();
-    await page.locator('[name=name]').fill('Leo edited');
-    await page.getByRole('button', { name: 'Update Pet' }).click();
-    await page.getByText('Leo edited').waitFor();
-    assert.equal(Number(lastPetBody.typeId), 1);
-    await page.getByText('Edit Pet').click();
-    await page.locator('[name=typeId]').selectOption('2');
-    await page.getByRole('button', { name: 'Update Pet' }).click();
-    await page.getByText('dog', { exact: true }).waitFor();
-    assert.equal(Number(lastPetBody.typeId), 2);
-    await page.reload(); await page.getByText('dog', { exact: true }).waitFor();
+    await page.getByText(process.env.SHOP_E2E_SEED_OWNER || 'George Franklin', { exact: true }).click();
+    await page.getByText('Pets and Visits').waitFor();
     await page.goto(base + '/owners/new');
     await page.getByRole('button', { name: 'Add Owner' }).click();
-    await page.getByText('First name is required').waitFor();
-    for (const [field, value] of Object.entries({ firstName: 'Ada', lastName: 'Lovelace', address: 'Street', city: 'London', telephone: '12345' })) await page.locator(`[name=${field}]`).fill(value);
+    await page.locator('.has-error').first().waitFor();
+    const unique = randomUUID().replace(/-/g, '').slice(0, 12);
+    const lastName = `Test${unique}`;
+    for (const [field, value] of Object.entries({ firstName: 'Ada', lastName, address: 'Street', city: 'London', telephone: '12345' })) await page.locator(`[name=${field}]`).fill(value);
     await page.getByRole('button', { name: 'Add Owner' }).click();
-    await page.getByText('Ada Lovelace').waitFor();
-    await page.goto(base + '/owners/2/edit');
+    await page.getByText(`Ada ${lastName}`).waitFor();
+    const ownerPath = new URL(page.url()).pathname;
+    assert.match(ownerPath, /^\/owners\/\d+$/);
+    await page.goto(base + ownerPath + '/edit');
     await page.locator('[name=city]').fill('Oxford');
     await page.getByRole('button', { name: 'Update Owner' }).click();
     await page.getByText('Oxford').waitFor();
-    await page.goto(base + '/owners/2/pets/new');
+    await page.goto(base + ownerPath + '/pets/new');
     await page.locator('[name=name]').fill('Fido');
-    await page.locator('[name=typeId]').selectOption('2');
+    const options = await page.locator('[name=typeId] option').evaluateAll(nodes => nodes.map(node => ({ value: node.value, label: node.textContent })));
+    assert.ok(options.length >= 2, 'at least two seeded pet types are required');
+    await page.locator('[name=typeId]').selectOption(options[0].value);
     await page.getByRole('button', { name: 'Add Pet' }).click();
     await page.getByText('Fido').waitFor();
+    await page.getByText('Edit Pet').click();
+    await page.locator('[name=name]').fill('Fido edited');
+    await page.getByRole('button', { name: 'Update Pet' }).click();
+    await page.getByText('Fido edited').waitFor();
+    if (!external) assert.equal(String(lastPetBody.typeId), options[0].value);
+    await page.reload(); await page.getByText(options[0].label, { exact: true }).waitFor();
+    await page.getByText('Edit Pet').click();
+    await page.locator('[name=typeId]').selectOption(options[1].value);
+    await page.getByRole('button', { name: 'Update Pet' }).click();
+    await page.getByText(options[1].label, { exact: true }).waitFor();
+    if (!external) assert.equal(String(lastPetBody.typeId), options[1].value);
+    await page.reload(); await page.getByText(options[1].label, { exact: true }).waitFor();
     await page.getByText('Add Visit').click();
     await page.locator('.react-datepicker__input-container input').click();
     await page.locator('.react-datepicker__day:not(.react-datepicker__day--outside-month)').first().click();
     await page.locator('[name=description]').fill('Checkup');
     await page.getByRole('button', { name: 'Add Visit' }).click();
     await page.getByText('Checkup').waitFor();
-    await page.goto(base + '/vets'); await page.getByText('surgery').waitFor();
+    await page.goto(base + '/vets'); await page.getByText(process.env.SHOP_E2E_VET_SPECIALTY || 'radiology').waitFor();
     assert.equal((await page.request.get(base + '/api/missing')).status(), 404);
     console.log('Browser smoke test passed');
-  } finally { if (browser) await browser.close(); server.kill(); api.close(); }
+  } finally { if (browser) await browser.close(); if (server) server.kill(); if (!external) api.close(); }
+  if (external) return;
   // Verify the proxy trusts the configured CA for a TLS backend.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-proxy-'));
   let tlsServer, proxy;

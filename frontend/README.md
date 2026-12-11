@@ -19,3 +19,11 @@ and OpenSSL installed. This starts an isolated contract-shaped mock API and chec
 search, owner and pet edits, visits, veterinary specialties, API errors,
 and a nested route refresh. The mock does not replace testing against the
 real backend.
+
+For an already running, seeded stack, set `SHOP_E2E_FRONTEND_URL` to the
+frontend origin before `npm test`. The test creates a uniquely named owner
+and pet in that database and leaves them there. It expects the demo seed's
+George Franklin owner, at least two pet types, and the radiology specialty.
+Override these with `SHOP_E2E_SEED_LAST_NAME` (search prefix),
+`SHOP_E2E_SEED_OWNER` (full name), and `SHOP_E2E_VET_SPECIALTY` when using
+other seed data. No mock server or TLS proxy probe is started in this mode.
