@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>shop-resource</name>
+  <version>0.1.0-SNAPSHOT</version>
+  <description>Shop resource routing and HTTP adapter</description>
+  <build><packaging>library</packaging><compilerOptions><option>--no-incremental</option></compilerOptions><unitPaths><path>../../../http2/common/src/main/pascal</path><path>../../../http2/transport/src/main/pascal</path><path>../../../http2/server/src/main/pascal</path></unitPaths></build>
+  <test><framework>blaise</framework><testSource>TestRunner.pas</testSource></test>
+</project>
