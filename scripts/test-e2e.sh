@@ -81,6 +81,15 @@ observe_sql = true
 observe_http = true
 CONFIG
 
+printf '[server]\n' > "$temp/bad.toml"
+if "${SHOP_BACKEND:-backend/shop/target/blaise-shop}" "$temp/bad.toml" \
+    >"$temp/bad.out" 2>"$temp/bad.log"; then
+  printf 'Backend accepted an incomplete configuration\n' >&2
+  exit 1
+fi
+rg -F 'Missing TOML table datasource' "$temp/bad.log" >/dev/null
+test ! -s "$temp/bad.out"
+
 start_backend() {
   "${SHOP_BACKEND:-backend/shop/target/blaise-shop}" "$temp/shop.toml" >"$temp/backend.out" 2>"$temp/backend.log" &
   backend_pid=$!

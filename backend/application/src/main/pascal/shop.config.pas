@@ -2,9 +2,11 @@ unit Shop.Config;
 
 interface
 
-uses Sql.Config;
+uses Sql.Config, SysUtils;
 
 type
+  EShopConfig = class(Exception);
+
   TShopConfig = class
   public
     Listen: string;
@@ -24,14 +26,14 @@ function LoadShopConfig(const Path: string): TShopConfig;
 
 implementation
 
-uses Classes, SysUtils, Toml.Reader, Toml.Types;
+uses Classes, Toml.Reader, Toml.Types;
 
 function TextSetting(Table: TTOMLTable; const Name, DefaultValue: string): string;
 begin
   Result := DefaultValue;
   if Table.Find(Name) = nil then Exit;
   if not Table.Find(Name).IsString() then
-    raise Exception.Create('Expected a string for ' + Name);
+    raise EShopConfig.Create('Expected a string for ' + Name);
   Result := Table.GetString(Name, DefaultValue);
 end;
 
@@ -41,9 +43,9 @@ var Value: Int64;
 begin
   if Table.Find(Name) = nil then Exit(DefaultValue);
   if not Table.TryGetInt64(Name, Value) then
-    raise Exception.Create('Expected an integer for ' + Name);
+    raise EShopConfig.Create('Expected an integer for ' + Name);
   if (Value < Lower) or (Value > Upper) then
-    raise Exception.Create('Value out of range for ' + Name);
+    raise EShopConfig.Create('Value out of range for ' + Name);
   Result := Int(Value);
 end;
 
@@ -51,13 +53,13 @@ function FlagSetting(Table: TTOMLTable; const Name: string): Boolean;
 begin
   if Table.Find(Name) = nil then Exit(False);
   if not Table.TryGetBoolean(Name, Result) then
-    raise Exception.Create('Expected a boolean for ' + Name);
+    raise EShopConfig.Create('Expected a boolean for ' + Name);
 end;
 
 function Section(Table: TTOMLTable; const Name: string): TTOMLTable;
 begin
   Result := Table.FindTable(Name);
-  if Result = nil then raise Exception.Create('Missing TOML table ' + Name);
+  if Result = nil then raise EShopConfig.Create('Missing TOML table ' + Name);
 end;
 
 function RelativeTo(const DirectoryName, Name: string): string;
@@ -77,11 +79,15 @@ var
 begin
   DirectoryName := ExtractFileDir(ExpandFileName(Path));
   ConfigText := TStringList.Create();
-  ConfigText.LoadFromFile(Path);
+  try
+    ConfigText.LoadFromFile(Path);
+  except
+    raise EShopConfig.Create('Unable to read the application TOML file');
+  end;
   try
     Root := GetTOML(ConfigText.Text);
   except
-    raise Exception.Create('Invalid application TOML');
+    raise EShopConfig.Create('Invalid application TOML');
   end;
   Server := Section(Root, 'server');
   Datasource := Section(Section(Root, 'datasource'), 'petshop');
@@ -90,7 +96,7 @@ begin
   Result.CertificateFile := RelativeTo(DirectoryName, TextSetting(Server, 'certificate', ''));
   Result.PrivateKeyFile := RelativeTo(DirectoryName, TextSetting(Server, 'private_key', ''));
   if (Result.Listen = '') or (Result.CertificateFile = '') or (Result.PrivateKeyFile = '') then
-    raise Exception.Create('Listener address, certificate, and private key are required');
+    raise EShopConfig.Create('Listener address, certificate, and private key are required');
   Result.Workers := IntSetting(Server, 'workers', 2, 1, 64);
   Result.DrainMs := IntSetting(Server, 'drain_ms', 5000, 0, 60000);
   Result.MaxBodyBytes := IntSetting(Server, 'max_body_bytes', 1048576, 1, 16777216);
@@ -103,7 +109,7 @@ begin
     Result.ObserveHttp := FlagSetting(Logging, 'observe_http');
   end
   else if Root.Contains('logging') then
-    raise Exception.Create('Expected TOML table logging');
+    raise EShopConfig.Create('Expected TOML table logging');
   Result.Database := TPoolConfig.Create();
   for I := 0 to Datasource.Count - 1 do
   begin
@@ -116,7 +122,7 @@ begin
       if Value.AsBoolean then ConfigValue := 'true'
       else ConfigValue := 'false';
     end
-    else raise Exception.Create('Expected a scalar for datasource key ' + Name);
+    else raise EShopConfig.Create('Datasource values must be strings, integers, or booleans');
     Result.Database.Add(Name, ConfigValue);
   end;
   Password := GetEnvironmentVariable('SHOP_DB_PASSWORD');

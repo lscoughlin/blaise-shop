@@ -53,7 +53,7 @@ begin
   try
     try
       if ParamCount() <> 1 then
-        raise Exception.Create('Usage: blaise-shop /path/to/shop.toml');
+        raise EShopConfig.Create('Usage: blaise-shop /path/to/shop.toml');
       Config := LoadShopConfig(ParamStr(1));
       if Config.SlogConfigFile <> '' then
       begin
@@ -126,6 +126,11 @@ begin
         App.ForceStop();
       end;
     except
+      on E: EShopConfig do
+      begin
+        WriteLn(StdErr, 'Blaise Shop configuration: ', E.Message);
+        Result := 1;
+      end;
       on E: Exception do
       begin
         try Logger.At(llError).Log('phase=%s exception_type=%s', [Phase, E.ClassName]) except end;
