@@ -1,1 +1,8 @@
 /plan/
+target/
+node_modules/
+/frontend/dist/
+/frontend/playwright-report/
+/frontend/test-results/
+/.local/
+/config/shop.toml

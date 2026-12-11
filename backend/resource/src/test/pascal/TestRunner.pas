@@ -190,7 +190,8 @@ begin
   ServerReq := TServerRequest.CreateFromValues('GET', 'https', 'localhost', '/items/abc', Headers, nil);
   Exchange := THttpExchange.Create(ServerReq, Writer); Raised := False;
   try Handler.Handle(Exchange) except on E: Exception do Raised := True end;
-  Check(Raised and Observer.Completed and (Observer.SeenPhase = 'write'), 'observer write failure');
+  Check(Raised and Observer.Completed and (Observer.SeenPhase = 'write') and
+    (Observer.SeenStatus = 0), 'observer write failure before status');
   Observer := TObserver.Create(); Handler := NewHttpHandler(1048576, Router, Observer);
   Writer := TWriter.Create(); Writer.Data := TMemoryOutputStream.Create(); Writer.FailFinish := True;
   ServerReq := TServerRequest.CreateFromValues('GET', 'https', 'localhost', '/items/abc', Headers, nil);

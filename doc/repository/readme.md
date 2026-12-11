@@ -51,10 +51,13 @@ entity type. Entity-specific interfaces can expose queries such as
   `NULL`.
 - `Delete` removes the row identified by the entity's primary key.
 
-`IPersistenceService.GetRepository<T>` provides the registered
-repository for an entity type. The backend wires the repository
-implementations through `blaise-di`. They use the `blaise-sql` client
-and the PostgreSQL driver.
+`TPersistenceService.GetRepository<T>()` provides the registered
+write repository for an entity type. The concrete service exposes the
+generic lookup because the compiler does not dispatch generic methods
+through interfaces. The backend resolves the query interfaces through
+`blaise-di` and registers typed write adapters for those same
+repositories. The repositories use the `blaise-sql` client and the
+PostgreSQL driver.
 
 ## Resource-owned transactions
 
@@ -79,8 +82,8 @@ request's execution context.
 
 If `Next` raises an exception, the filter rolls back and propagates
 the failure so the server can produce an HTTP 500 response. If `Next`
-returns normally, the filter commits unless the implementation's
-response-status policy calls for a rollback. That policy also applies
+returns normally, the sample filter commits below HTTP 400 and rolls
+back for 4xx or 5xx responses. This policy also applies
 when downstream code catches an exception and returns a response.
 
 The filter clears the `threadvar` when it exits, including when

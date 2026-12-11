@@ -1,0 +1,55 @@
+version: '3'
+
+tasks:
+  check:tools:
+    desc: Check the tools used to build and run the shop
+    cmds:
+      - scripts/check-tools.sh
+
+  build:
+    desc: Build the Blaise server and React frontend
+    deps: [build:backend, build:frontend]
+
+  build:backend:
+    dir: backend
+    cmds:
+      - 'pasbuild compile --compiler "${BLAISE:-$(command -v blaise)}"'
+
+  build:frontend:
+    dir: frontend
+    cmds:
+      - npm ci
+      - npm run build
+
+  db:migrate:
+    desc: Apply the schema to the explicitly configured PostgreSQL database
+    cmds:
+      - scripts/schema.sh migrate
+
+  db:seed:
+    desc: Insert the repeatable Petclinic demo fixtures
+    cmds:
+      - scripts/schema.sh seed
+
+  run:backend:
+    desc: Run the backend using SHOP_CONFIG (default config/shop.toml)
+    cmds:
+      - 'exec backend/shop/target/blaise-shop "${SHOP_CONFIG:-config/shop.toml}"'
+
+  run:frontend:
+    desc: Run the React site and same-origin API proxy
+    dir: frontend
+    cmds:
+      - npm start
+
+  test:
+    desc: Run unit tests, PostgreSQL integration, and the mock browser suite
+    cmds:
+      - 'cd backend && pasbuild test --compiler "${BLAISE:-$(command -v blaise)}"'
+      - 'cd frontend && npm test'
+      - SHOP_E2E_HTTP_ONLY=1 scripts/test-e2e.sh
+
+  test:e2e:
+    desc: Verify the HTTP contract and browser flows against isolated PostgreSQL
+    cmds:
+      - scripts/test-e2e.sh

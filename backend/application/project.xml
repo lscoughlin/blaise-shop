@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>shop-application</name>
+  <build>
+    <packaging>library</packaging>
+    <compilerOptions><option>--no-incremental</option></compilerOptions>
+    <unitPaths>
+      <path>../../../blaise-di/src/main/pascal</path>
+      <path>../../../http2/common/src/main/pascal</path>
+      <path>../../../http2/transport/src/main/pascal</path>
+      <path>../../../http2/server/src/main/pascal</path>
+      <path>../../../blaise-sql/src/main/pascal</path>
+    </unitPaths>
+  </build>
+  <moduleDependencies><module>../resource</module></moduleDependencies>
+</project>

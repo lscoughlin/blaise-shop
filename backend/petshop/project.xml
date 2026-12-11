@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>shop-petshop</name>
+  <build>
+    <packaging>library</packaging>
+    <compilerOptions><option>--no-incremental</option></compilerOptions>
+    <unitPaths>
+      <path>../resource/src/main/pascal</path>
+      <path>../repository/src/main/pascal</path>
+      <path>../persistence/src/main/pascal</path>
+      <path>../../../http2/common/src/main/pascal</path>
+      <path>../../../blaise-sql/src/main/pascal</path>
+    </unitPaths>
+  </build>
+  <moduleDependencies>
+    <module>../resource</module>
+    <module>../repository</module>
+    <module>../persistence</module>
+  </moduleDependencies>
+</project>

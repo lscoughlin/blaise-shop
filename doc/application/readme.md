@@ -12,3 +12,6 @@ The backend registers the concrete repositories with the container.
 Each Petshop resource binds the
 [transaction filter](../repository/readme.md#resource-owned-transactions)
 for the routes it serves.
+
+The [operator guide](operations.md) describes the startup, SQL, and
+HTTP events the optional SLog observers provide.

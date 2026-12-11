@@ -6,8 +6,10 @@ The resource library builds on the `http2` components. An
 ## Request and response
 
 The router passes the same request and mutable response objects through
-the filter chain to the route handler. `Request.Context` holds
-request-scoped values shared by filters and handlers. The handler sets
+the filter chain to the route handler. Path captures go in
+`Request.Parameters`, and query values go in `Request.Query`.
+`Request.Context` holds request-scoped values shared by filters and
+handlers. The handler sets
 the response status and any headers or body. A response body is optional.
 
 ```pascal
@@ -22,6 +24,7 @@ type
     Method: string;
     Path: string;
     Parameters: Map<string, string>;
+    Query: Map<string, string>;
     Headers: THeaderFields;
     Body: IInputStream;
     Context: Map<string, TObject>;

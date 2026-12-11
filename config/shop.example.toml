@@ -1,0 +1,23 @@
+[server]
+listen = "127.0.0.1:8443"
+certificate = "../.local/shop-cert.pem"
+private_key = "../.local/shop-key.pem"
+workers = 2
+drain_ms = 5000
+max_body_bytes = 1048576
+
+[datasource.petshop]
+type = "postgres"
+host = "127.0.0.1"
+port = 5432
+database = "petshop"
+username = "petshop"
+ssl_mode = "disable"
+max_connections = 8
+acquire_timeout_ms = 2000
+
+[logging]
+config = "slog.example.toml"
+observe_di = true
+observe_sql = true
+observe_http = true

@@ -52,12 +52,13 @@ end;
 
 procedure THandler.Handle(const Exchange: THttpExchange);
 var Req: THttpRequest; Res: THttpResponse; Scope: TObject; Id, Method, Phase, Data: string; Failed: Boolean;
-    U: TUuid; I, Sent, N: Int; Output: IOutputStream; Input: IInputStream;
+    U: TUuid; I, Sent, N, SentStatus: Int; Output: IOutputStream; Input: IInputStream;
 begin
   U := TUuid.RandomUuid(); Id := U.ToString(); Method := Exchange.Request.Method;
   Req := THttpRequest.Create(); Res := THttpResponse.Create(); Scope := nil; Phase := ''; Failed := False;
+  SentStatus := 0;
   Req.Method := Method; Req.Path := Exchange.Request.Path; Req.Headers := Exchange.Request.Headers;
-  if Observer <> nil then try Scope := Observer.Start(Id, Method) except on E: Exception do begin end end;
+  if Observer <> nil then try Scope := Observer.Start(Id, Method) except end;
   try
     try
       Input := Exchange.Request.Body;
@@ -84,6 +85,7 @@ begin
     try
       for I := 0 to Length(Res.Headers)-1 do Exchange.Response.AddHeader(Res.Headers[I].Name, Res.Headers[I].Value);
       Exchange.Response.SendHeaders(Res.StatusCode);
+      SentStatus := Res.StatusCode;
       if (Res.StatusCode <> 204) and (Length(Data) > 0) then begin
         Output := Exchange.Response.Body; Sent := 0;
         while Sent < Length(Data) do begin
@@ -97,7 +99,7 @@ begin
     try Exchange.Finish() except on E: Exception do begin Phase := 'close'; raise end end;
   finally
     if Observer <> nil then try Observer.Complete(Scope, Id, Method, Req.RouteTemplate,
-      Exchange.Response.StatusCode, Phase) except on E: Exception do begin end end;
+      SentStatus, Phase) except end;
   end;
 end;
 

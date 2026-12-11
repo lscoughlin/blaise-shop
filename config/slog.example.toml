@@ -1,0 +1,48 @@
+version = 1
+
+[root]
+minimum = "info"
+emitters = ["stderr"]
+
+[scopes."shop.di"]
+minimum = "warn"
+
+[scopes."shop.sql"]
+minimum = "warn"
+
+[scopes."shop.http"]
+minimum = "warn"
+
+[layouts.console]
+type = "text"
+pattern = "{timestamp} {level} {scope} {context.request_id} {text}"
+
+[layouts.json]
+type = "json_lines"
+context_keys = ["request_id"]
+
+[sinks.stderr]
+type = "console"
+stream = "stderr"
+
+[sinks.debug_file]
+type = "rolling_file"
+path = "../.local/shop.jsonl"
+max_bytes = 1048576
+backups = 2
+
+[emitters.stderr]
+type = "writer"
+layout = "console"
+sink = "stderr"
+
+[emitters.json_file]
+type = "writer"
+layout = "json"
+sink = "debug_file"
+
+[emitters.debug_queue]
+type = "async"
+inner = "json_file"
+capacity = 512
+overflow = "drop_newest"
