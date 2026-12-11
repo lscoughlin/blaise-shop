@@ -1,0 +1,50 @@
+{
+  "owner": {
+    "id": 1,
+    "isNew": false,
+    "firstName": "George",
+    "lastName": "Franklin",
+    "address": "5 Test Lane",
+    "city": "Madison",
+    "telephone": "0123456789",
+    "pets": [
+      {
+        "id": 1,
+        "isNew": false,
+        "name": "Leo",
+        "birthDate": "2020/01/01",
+        "type": { "id": 1, "isNew": false, "name": "cat" },
+        "visits": [
+          { "id": 1, "isNew": false, "date": "2024/11/19", "description": "Checkup" }
+        ]
+      }
+    ]
+  },
+  "types": [
+    { "id": 1, "isNew": false, "name": "cat" },
+    { "id": 2, "isNew": false, "name": "dog" }
+  ],
+  "vets": [
+    {
+      "id": 1,
+      "isNew": false,
+      "firstName": "Helen",
+      "lastName": "Leary",
+      "specialties": [{ "id": 1, "isNew": false, "name": "radiology" }]
+    }
+  ],
+  "empty": [],
+  "ownerWrite": {
+    "firstName": "Alex",
+    "lastName": "ShopTest",
+    "address": "5 Test Lane",
+    "city": "Test City",
+    "telephone": "0123456789"
+  },
+  "petWrite": { "name": "Pip", "typeId": "1", "birthDate": "2021/04/12" },
+  "visitWrite": { "date": "2024/11/19", "description": "Annual checkup" },
+  "validationError": {
+    "fieldErrors": { "firstName": { "field": "firstName", "message": "Expected a string" } },
+    "message": "Expected a string"
+  }
+}
