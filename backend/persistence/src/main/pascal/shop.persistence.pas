@@ -77,10 +77,13 @@ type
     procedure Insert(const Entity: IPet); procedure Update(const Entity: IPet); procedure Delete(const Entity: IPet);
     function FindByOwnerAndId(OwnerId, PetId: Int64): IPet;
     function FindByOwner(OwnerId: Int64): TPetArray;
+    function FindByOwnerPrefix(const Prefix: string): TPetArray;
   end;
   IVisitRepository = interface
     procedure Insert(const Entity: IVisit); procedure Update(const Entity: IVisit); procedure Delete(const Entity: IVisit);
     function FindByPet(PetId: Int64): TVisitArray;
+    function FindByOwner(OwnerId: Int64): TVisitArray;
+    function FindByOwnerPrefix(const Prefix: string): TVisitArray;
   end;
   IPetTypeRepository = interface
     procedure Insert(const Entity: IPetType); procedure Update(const Entity: IPetType); procedure Delete(const Entity: IPetType);
@@ -179,6 +182,7 @@ type
     procedure Insert(const Entity: IPet); procedure Update(const Entity: IPet); procedure Delete(const Entity: IPet);
     function FindByOwnerAndId(OwnerId, PetId: Int64): IPet;
     function FindByOwner(OwnerId: Int64): TPetArray;
+    function FindByOwnerPrefix(const Prefix: string): TPetArray;
   end;
   TVisit = class(TPersistable, IVisit)
   private
@@ -197,6 +201,8 @@ type
   TVisitRepository = class(TObject, IVisitRepository, IRepository<IVisit>)
     procedure Insert(const Entity: IVisit); procedure Update(const Entity: IVisit); procedure Delete(const Entity: IVisit);
     function FindByPet(PetId: Int64): TVisitArray;
+    function FindByOwner(OwnerId: Int64): TVisitArray;
+    function FindByOwnerPrefix(const Prefix: string): TVisitArray;
   end;
   TOwner = class(TPersistable, IOwner)
   private
@@ -433,6 +439,13 @@ begin
   SetLength(Result,0); Args := P1(SqlParam('owner',SqlInt64(OwnerId))); Rows := RequireTransaction().Query('select id,owner_id,type_id,name,cast(birth_date as text) as birth_date from pets where owner_id=:owner order by id', Args);
   try for Row in Rows do begin N := Length(Result); SetLength(Result,N+1); Result[N] := ReadPet(Row); Row.Free(); end; finally Rows.Close(); end;
 end;
+function TPetRepository.FindByOwnerPrefix(const Prefix: string): TPetArray;
+var Rows: TSqlRowSet; Row: TSqlRow; N: Int; Args: TSqlParamArray;
+begin
+  SetLength(Result,0); Args := P1(SqlParam('prefix',SqlText(Prefix)));
+  Rows := RequireTransaction().Query('select p.id,p.owner_id,p.type_id,p.name,cast(p.birth_date as text) as birth_date from pets p join owners o on o.id=p.owner_id where lower(left(o.last_name,char_length(:prefix)))=lower(:prefix) order by p.owner_id,p.id', Args);
+  try for Row in Rows do begin N := Length(Result); SetLength(Result,N+1); Result[N] := ReadPet(Row); Row.Free(); end; finally Rows.Close(); end;
+end;
 function PetDate(const Entity: IPet): TSqlValue;
 begin if Entity.BirthDateIsNull() then Result := SqlNull(skText) else Result := SqlText(Entity.BirthDate); end;
 procedure TPetRepository.Insert(const Entity: IPet);
@@ -473,6 +486,20 @@ function TVisitRepository.FindByPet(PetId: Int64): TVisitArray;
 var Rows: TSqlRowSet; Row: TSqlRow; N: Int; Args: TSqlParamArray;
 begin
   SetLength(Result,0); Args := P1(SqlParam('pet',SqlInt64(PetId))); Rows := RequireTransaction().Query('select id,pet_id,cast(visit_date as text) as visit_date,description from visits where pet_id=:pet order by visit_date,id', Args);
+  try for Row in Rows do begin N := Length(Result); SetLength(Result,N+1); Result[N] := ReadVisit(Row); Row.Free(); end; finally Rows.Close(); end;
+end;
+function TVisitRepository.FindByOwner(OwnerId: Int64): TVisitArray;
+var Rows: TSqlRowSet; Row: TSqlRow; N: Int; Args: TSqlParamArray;
+begin
+  SetLength(Result,0); Args := P1(SqlParam('owner',SqlInt64(OwnerId)));
+  Rows := RequireTransaction().Query('select v.id,v.pet_id,cast(v.visit_date as text) as visit_date,v.description from visits v join pets p on p.id=v.pet_id where p.owner_id=:owner order by v.pet_id,v.id', Args);
+  try for Row in Rows do begin N := Length(Result); SetLength(Result,N+1); Result[N] := ReadVisit(Row); Row.Free(); end; finally Rows.Close(); end;
+end;
+function TVisitRepository.FindByOwnerPrefix(const Prefix: string): TVisitArray;
+var Rows: TSqlRowSet; Row: TSqlRow; N: Int; Args: TSqlParamArray;
+begin
+  SetLength(Result,0); Args := P1(SqlParam('prefix',SqlText(Prefix)));
+  Rows := RequireTransaction().Query('select v.id,v.pet_id,cast(v.visit_date as text) as visit_date,v.description from visits v join pets p on p.id=v.pet_id join owners o on o.id=p.owner_id where lower(left(o.last_name,char_length(:prefix)))=lower(:prefix) order by v.pet_id,v.id', Args);
   try for Row in Rows do begin N := Length(Result); SetLength(Result,N+1); Result[N] := ReadVisit(Row); Row.Free(); end; finally Rows.Close(); end;
 end;
 procedure TVisitRepository.Insert(const Entity: IVisit);
@@ -553,7 +580,7 @@ function TOwnerRepository.FindByLastName(const Prefix: string): TOwnerArray;
 var Rows: TSqlRowSet; Row: TSqlRow; N: Int; Args: TSqlParamArray;
 begin
   SetLength(Result, 0);
-  Args := P1(SqlParam('prefix', SqlText(Prefix))); Rows := RequireTransaction().Query('select id, first_name, last_name, address, city, telephone from owners where left(last_name, char_length(:prefix)) = :prefix order by last_name, first_name, id', Args);
+  Args := P1(SqlParam('prefix', SqlText(Prefix))); Rows := RequireTransaction().Query('select id, first_name, last_name, address, city, telephone from owners where lower(left(last_name, char_length(:prefix))) = lower(:prefix) order by last_name, first_name, id', Args);
   try for Row in Rows do begin N := Length(Result); SetLength(Result, N + 1); Result[N] := ReadOwner(Row); Row.Free(); end; finally Rows.Close(); end;
 end;
 procedure TOwnerRepository.Insert(const Entity: IOwner);
