@@ -16,8 +16,23 @@ type
     State: TState;
     function Bind(Routing: TRouting): IWebResource;
   end;
+  TParent = class(IWebResource)
+    State: TState;
+    function Bind(Routing: TRouting): IWebResource;
+  end;
+  TChild = class(IWebResource)
+    State: TState;
+    function Bind(Routing: TRouting): IWebResource;
+  end;
+  TFinallyFilter = class(IWebFilter)
+    State: TState;
+    Name: string;
+    Stop: Boolean;
+    procedure Filter(Request: THttpRequest; Response: THttpResponse; Next: HandlerMethod);
+  end;
   TWriter = class(IHttpResponseWriter)
     Status, Finished: Int;
+    FailSend, FailFinish: Boolean;
     Fields: THeaderFields;
     Data: TMemoryOutputStream;
     function GetBody: IOutputStream;
@@ -28,6 +43,7 @@ type
   end;
   TObserver = class(IHttpRequestObserver)
     Started, Completed: Boolean;
+    FailStart, FailComplete: Boolean;
     SeenId, SeenMethod, SeenRoute, SeenPhase: string;
     SeenStatus: Int;
     function Start(const RequestId, Method: string): TObject;
@@ -35,15 +51,38 @@ type
   end;
 
 function TObserver.Start(const RequestId, Method: string): TObject;
-begin Started := True; SeenId := RequestId; SeenMethod := Method; Result := Self end;
+begin Started := True; SeenId := RequestId; SeenMethod := Method; if FailStart then raise Exception.Create('observer start'); Result := Self end;
 procedure TObserver.Complete(const Scope: TObject; const RequestId, Method, RouteTemplate: string; StatusCode: Int; const FailurePhase: string);
-begin Completed := Scope = Self; SeenRoute := RouteTemplate; SeenStatus := StatusCode; SeenPhase := FailurePhase end;
+begin Completed := True; SeenRoute := RouteTemplate; SeenStatus := StatusCode; SeenPhase := FailurePhase; if FailComplete then raise Exception.Create('observer complete') end;
 
 function TWriter.GetBody: IOutputStream; begin Result := Data end;
-procedure TWriter.SendHeaders(Code: Int); begin Status := Code end;
-procedure TWriter.SendHeaders(Code: Int; const Headers: THeaderFields); begin Status := Code; Fields := Headers end;
+procedure TWriter.SendHeaders(Code: Int); begin if FailSend then raise Exception.Create('send failure'); Status := Code end;
+procedure TWriter.SendHeaders(Code: Int; const Headers: THeaderFields); begin if FailSend then raise Exception.Create('send failure'); Status := Code; Fields := Headers end;
 procedure TWriter.SendTrailers(const Trailers: THeaderFields); begin end;
-procedure TWriter.Finish; begin Finished := Finished+1 end;
+procedure TWriter.Finish; begin Finished := Finished+1; if FailFinish then raise Exception.Create('finish failure') end;
+
+procedure TFinallyFilter.Filter(Request: THttpRequest; Response: THttpResponse; Next: HandlerMethod);
+begin
+  State.Log := State.Log + Name;
+  try
+    if Stop then Response.StatusCode := 401 else Next(Request, Response)
+  finally State.Log := State.Log + LowerCase(Name) end;
+end;
+function TParent.Bind(Routing: TRouting): IWebResource;
+var F: TFinallyFilter; Child: TChild;
+begin
+  F := TFinallyFilter.Create(); F.State := State; F.Name := 'P'; Routing.Filter('/{all:.*}', F);
+  Child := TChild.Create(); Child.State := State; Routing.Route('/child', Child); Result := Self;
+end;
+function TChild.Bind(Routing: TRouting): IWebResource;
+var F, Unmatched: TFinallyFilter; S: TState;
+begin
+  S := State; F := TFinallyFilter.Create(); F.State := State; F.Name := 'C'; Routing.Filter('/{all:.*}', F);
+  Unmatched := TFinallyFilter.Create(); Unmatched.State := State; Unmatched.Name := 'U'; Routing.Filter('/other', Unmatched);
+  Routing.Get('/fail', procedure(Request: THttpRequest; Response: THttpResponse)
+  begin S.Log := S.Log + 'H'; raise Exception.Create('downstream') end);
+  Result := Self;
+end;
 
 procedure TFilter.Filter(Request: THttpRequest; Response: THttpResponse; Next: HandlerMethod);
 begin
@@ -64,7 +103,7 @@ begin
 end;
 procedure Check(Value: Boolean; const Message: string);
 begin if not Value then raise Exception.Create(Message) end;
-var Router: IRouter; Routing: TRouting; Global: TFilter; Resource: TResource;
+var Router, NestedRouter: IRouter; Routing, NestedRouting: TRouting; Global: TFilter; Resource: TResource; Parent: TParent; FinallyGlobal: TFinallyFilter; Raised: Boolean;
     State: TState; Req: THttpRequest; Res: THttpResponse; Writer: TWriter;
     ServerReq: TServerRequest; Exchange: THttpExchange; Handler: IHttpHandler; Headers: THeaderFields; Input: IInputStream; Observer: TObserver;
 begin
@@ -111,5 +150,36 @@ begin
   ServerReq := TServerRequest.CreateFromValues('POST', 'https', 'localhost', '/items/abc', Headers, Input);
   Exchange := THttpExchange.Create(ServerReq, Writer); Handler := NewHttpHandler(4, Router, nil); Handler.Handle(Exchange);
   Check(Writer.Status = 413, 'request body limit');
+  State.Log := ''; NestedRouter := NewRouter(NestedRouting);
+  FinallyGlobal := TFinallyFilter.Create(); FinallyGlobal.State := State; FinallyGlobal.Name := 'G';
+  NestedRouting.Filter('/{all:.*}', FinallyGlobal);
+  Parent := TParent.Create(); Parent.State := State; NestedRouting.Route('/parent', Parent);
+  Req := THttpRequest.Create(); Req.Method := 'GET'; Req.Path := '/parent/child/fail'; Res := THttpResponse.Create();
+  Raised := False; try NestedRouter.Dispatch(Req, Res) except on E: Exception do Raised := True end;
+  Check(Raised, 'downstream exception propagates');
+  Check(State.Log = 'GCHcg', 'child ownership and finally unwind');
+  State.Log := ''; FinallyGlobal.Stop := True;
+  Req := THttpRequest.Create(); Req.Method := 'GET'; Req.Path := '/parent/child/fail'; Res := THttpResponse.Create();
+  NestedRouter.Dispatch(Req, Res);
+  Check((Res.StatusCode = 401) and (State.Log = 'Gg'), 'global rejection skips all resource filters');
+
+  Observer := TObserver.Create(); Handler := NewHttpHandler(1048576, Router, Observer);
+  Writer := TWriter.Create(); Writer.Data := TMemoryOutputStream.Create(); Writer.FailSend := True;
+  ServerReq := TServerRequest.CreateFromValues('GET', 'https', 'localhost', '/items/abc', Headers, nil);
+  Exchange := THttpExchange.Create(ServerReq, Writer); Raised := False;
+  try Handler.Handle(Exchange) except on E: Exception do Raised := True end;
+  Check(Raised and Observer.Completed and (Observer.SeenPhase = 'write'), 'observer write failure');
+  Observer := TObserver.Create(); Handler := NewHttpHandler(1048576, Router, Observer);
+  Writer := TWriter.Create(); Writer.Data := TMemoryOutputStream.Create(); Writer.FailFinish := True;
+  ServerReq := TServerRequest.CreateFromValues('GET', 'https', 'localhost', '/items/abc', Headers, nil);
+  Exchange := THttpExchange.Create(ServerReq, Writer); Raised := False;
+  try Handler.Handle(Exchange) except on E: Exception do Raised := True end;
+  Check(Raised and Observer.Completed and (Observer.SeenPhase = 'close') and (Observer.SeenStatus = 201), 'observer close failure');
+  Observer := TObserver.Create(); Observer.FailStart := True; Observer.FailComplete := True;
+  Handler := NewHttpHandler(1048576, Router, Observer);
+  Writer := TWriter.Create(); Writer.Data := TMemoryOutputStream.Create();
+  ServerReq := TServerRequest.CreateFromValues('GET', 'https', 'localhost', '/items/abc', Headers, nil);
+  Exchange := THttpExchange.Create(ServerReq, Writer); Handler.Handle(Exchange);
+  Check(Observer.Started and Observer.Completed and (Writer.Status = 201) and (Writer.Finished = 1), 'observer exceptions suppressed');
   WriteLn('resource tests passed');
 end.
