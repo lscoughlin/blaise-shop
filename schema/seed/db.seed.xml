@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="demo-seed" author="shop" runAlways="true"><sql splitStatements="true">
+    INSERT INTO pet_types (name) VALUES ('cat'), ('dog'), ('bird'), ('hamster'), ('lizard'), ('snake') ON CONFLICT (name) DO NOTHING;
+    INSERT INTO specialties (name) VALUES ('radiology'), ('surgery'), ('dentistry') ON CONFLICT (name) DO NOTHING;
+    INSERT INTO owners (first_name, last_name, address, city, telephone)
+      SELECT 'George', 'Franklin', '110 W. Liberty St.', 'Madison', '6085551023'
+      WHERE NOT EXISTS (SELECT 1 FROM owners WHERE first_name = 'George' AND last_name = 'Franklin' AND telephone = '6085551023');
+    INSERT INTO pets (owner_id, type_id, name, birth_date)
+      SELECT o.id, t.id, 'Leo', DATE '2018-09-07' FROM owners o CROSS JOIN pet_types t
+      WHERE o.id = (SELECT min(id) FROM owners WHERE first_name = 'George' AND last_name = 'Franklin' AND telephone = '6085551023')
+        AND t.name = 'cat' AND NOT EXISTS (SELECT 1 FROM pets p WHERE p.owner_id = o.id AND p.name = 'Leo');
+    INSERT INTO visits (pet_id, visit_date, description)
+      SELECT p.id, DATE '2022-01-15', 'Annual checkup' FROM pets p JOIN owners o ON o.id = p.owner_id
+      WHERE o.first_name = 'George' AND o.last_name = 'Franklin' AND o.telephone = '6085551023' AND p.name = 'Leo'
+        AND NOT EXISTS (SELECT 1 FROM visits v WHERE v.pet_id = p.id AND v.visit_date = DATE '2022-01-15' AND v.description = 'Annual checkup');
+    INSERT INTO vets (first_name, last_name) SELECT 'Helen', 'Leary'
+      WHERE NOT EXISTS (SELECT 1 FROM vets WHERE first_name = 'Helen' AND last_name = 'Leary');
+    INSERT INTO vet_specialties (vet_id, specialty_id)
+      SELECT v.id, s.id FROM vets v CROSS JOIN specialties s WHERE v.first_name = 'Helen' AND v.last_name = 'Leary' AND s.name = 'radiology'
+      ON CONFLICT (vet_id, specialty_id) DO NOTHING;
+  </sql></changeSet>
+</databaseChangeLog>
