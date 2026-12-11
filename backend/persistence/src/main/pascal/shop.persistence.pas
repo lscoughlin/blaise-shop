@@ -99,7 +99,12 @@ function NewPet: IPet;
 function NewPetRepository: IPetRepository;
 function NewVisit: IVisit;
 function NewVisitRepository: IVisitRepository;
+function NewVet: IVet;
 function NewVetRepository: IVetRepository;
+procedure RegisterShopRepositories(const Service: TPersistenceService); overload;
+procedure RegisterShopRepositories(const Service: TPersistenceService;
+  const Owners: IOwnerRepository; const Pets: IPetRepository; const Visits: IVisitRepository;
+  const Types: IPetTypeRepository; const Vets: IVetRepository); overload;
 function NewPetType: IPetType;
 function NewPetTypeRepository: IPetTypeRepository;
 
@@ -108,6 +113,26 @@ implementation
 uses Sql.Client, Sql.Types, SysUtils;
 
 type
+  TOwnerWriteAdapter = class(TObject, IRepository<IOwner>)
+    Repository: IOwnerRepository;
+    procedure Insert(const Entity: IOwner); procedure Update(const Entity: IOwner); procedure Delete(const Entity: IOwner);
+  end;
+  TPetWriteAdapter = class(TObject, IRepository<IPet>)
+    Repository: IPetRepository;
+    procedure Insert(const Entity: IPet); procedure Update(const Entity: IPet); procedure Delete(const Entity: IPet);
+  end;
+  TVisitWriteAdapter = class(TObject, IRepository<IVisit>)
+    Repository: IVisitRepository;
+    procedure Insert(const Entity: IVisit); procedure Update(const Entity: IVisit); procedure Delete(const Entity: IVisit);
+  end;
+  TPetTypeWriteAdapter = class(TObject, IRepository<IPetType>)
+    Repository: IPetTypeRepository;
+    procedure Insert(const Entity: IPetType); procedure Update(const Entity: IPetType); procedure Delete(const Entity: IPetType);
+  end;
+  TVetWriteAdapter = class(TObject, IRepository<IVet>)
+    Repository: IVetRepository;
+    procedure Insert(const Entity: IVet); procedure Update(const Entity: IVet); procedure Delete(const Entity: IVet);
+  end;
   TVet = class(TPersistable, IVet)
   private
     FId: ValueHolder<Int64>; FFirstName, FLastName: ValueHolder<string>;
@@ -130,7 +155,7 @@ type
     function GetName: string; procedure SetName(const Value: string);
     procedure Load(Id: Int64; const Name: string);
   end;
-  TVetRepository = class(TObject, IVetRepository)
+  TVetRepository = class(TObject, IVetRepository, IRepository<IVet>)
     procedure Insert(const Entity: IVet); procedure Update(const Entity: IVet); procedure Delete(const Entity: IVet);
     function FindAll: TVetArray; function FindSpecialties(VetId: Int64): TSpecialtyArray;
   end;
@@ -150,7 +175,7 @@ type
     procedure Load(Id, OwnerId, TypeId: Int64; const Name, BirthDate: string; DateNull: Boolean);
     procedure StageInsert(Id: Int64); procedure StageUpdate;
   end;
-  TPetRepository = class(TObject, IPetRepository)
+  TPetRepository = class(TObject, IPetRepository, IRepository<IPet>)
     procedure Insert(const Entity: IPet); procedure Update(const Entity: IPet); procedure Delete(const Entity: IPet);
     function FindByOwnerAndId(OwnerId, PetId: Int64): IPet;
     function FindByOwner(OwnerId: Int64): TPetArray;
@@ -169,7 +194,7 @@ type
     procedure Load(Id, PetId: Int64; const VisitDate, Description: string);
     procedure StageInsert(Id: Int64); procedure StageUpdate;
   end;
-  TVisitRepository = class(TObject, IVisitRepository)
+  TVisitRepository = class(TObject, IVisitRepository, IRepository<IVisit>)
     procedure Insert(const Entity: IVisit); procedure Update(const Entity: IVisit); procedure Delete(const Entity: IVisit);
     function FindByPet(PetId: Int64): TVisitArray;
   end;
@@ -190,7 +215,7 @@ type
     procedure StageInsert(Id: Int64);
     procedure StageUpdate;
   end;
-  TOwnerRepository = class(TObject, IOwnerRepository)
+  TOwnerRepository = class(TObject, IOwnerRepository, IRepository<IOwner>)
     procedure Insert(const Entity: IOwner);
     procedure Update(const Entity: IOwner);
     procedure Delete(const Entity: IOwner);
@@ -210,7 +235,7 @@ type
     procedure StageInsert(Id: Int64);
     procedure StageUpdate;
   end;
-  TPetTypeRepository = class(TObject, IPetTypeRepository)
+  TPetTypeRepository = class(TObject, IPetTypeRepository, IRepository<IPetType>)
     procedure Insert(const Entity: IPetType);
     procedure Update(const Entity: IPetType);
     procedure Delete(const Entity: IPetType);
@@ -238,6 +263,46 @@ begin SetLength(Result,4); Result[0] := A; Result[1] := B; Result[2] := C; Resul
 function P5(const A, B, C, D, E: TSqlParam): TSqlParamArray;
 begin SetLength(Result,5); Result[0] := A; Result[1] := B; Result[2] := C; Result[3] := D; Result[4] := E; end;
 
+procedure TOwnerWriteAdapter.Insert(const Entity: IOwner); begin Repository.Insert(Entity); end;
+procedure TOwnerWriteAdapter.Update(const Entity: IOwner); begin Repository.Update(Entity); end;
+procedure TOwnerWriteAdapter.Delete(const Entity: IOwner); begin Repository.Delete(Entity); end;
+procedure TPetWriteAdapter.Insert(const Entity: IPet); begin Repository.Insert(Entity); end;
+procedure TPetWriteAdapter.Update(const Entity: IPet); begin Repository.Update(Entity); end;
+procedure TPetWriteAdapter.Delete(const Entity: IPet); begin Repository.Delete(Entity); end;
+procedure TVisitWriteAdapter.Insert(const Entity: IVisit); begin Repository.Insert(Entity); end;
+procedure TVisitWriteAdapter.Update(const Entity: IVisit); begin Repository.Update(Entity); end;
+procedure TVisitWriteAdapter.Delete(const Entity: IVisit); begin Repository.Delete(Entity); end;
+procedure TPetTypeWriteAdapter.Insert(const Entity: IPetType); begin Repository.Insert(Entity); end;
+procedure TPetTypeWriteAdapter.Update(const Entity: IPetType); begin Repository.Update(Entity); end;
+procedure TPetTypeWriteAdapter.Delete(const Entity: IPetType); begin Repository.Delete(Entity); end;
+procedure TVetWriteAdapter.Insert(const Entity: IVet); begin Repository.Insert(Entity); end;
+procedure TVetWriteAdapter.Update(const Entity: IVet); begin Repository.Update(Entity); end;
+procedure TVetWriteAdapter.Delete(const Entity: IVet); begin Repository.Delete(Entity); end;
+
+procedure RegisterShopRepositories(const Service: TPersistenceService;
+  const Owners: IOwnerRepository; const Pets: IPetRepository; const Visits: IVisitRepository;
+  const Types: IPetTypeRepository; const Vets: IVetRepository);
+var OwnerAdapter: TOwnerWriteAdapter; PetAdapter: TPetWriteAdapter;
+  VisitAdapter: TVisitWriteAdapter; TypeAdapter: TPetTypeWriteAdapter; VetAdapter: TVetWriteAdapter;
+  OwnerWrites: IRepository<IOwner>; PetWrites: IRepository<IPet>; VisitWrites: IRepository<IVisit>;
+  TypeWrites: IRepository<IPetType>; VetWrites: IRepository<IVet>;
+begin
+  if (Owners = nil) or (Pets = nil) or (Visits = nil) or (Types = nil) or (Vets = nil) then
+    raise ERepositoryRegistration.Create('Cannot register nil shop repositories');
+  OwnerAdapter := TOwnerWriteAdapter.Create(); OwnerAdapter.Repository := Owners; OwnerWrites := OwnerAdapter;
+  PetAdapter := TPetWriteAdapter.Create(); PetAdapter.Repository := Pets; PetWrites := PetAdapter;
+  VisitAdapter := TVisitWriteAdapter.Create(); VisitAdapter.Repository := Visits; VisitWrites := VisitAdapter;
+  TypeAdapter := TPetTypeWriteAdapter.Create(); TypeAdapter.Repository := Types; TypeWrites := TypeAdapter;
+  VetAdapter := TVetWriteAdapter.Create(); VetAdapter.Repository := Vets; VetWrites := VetAdapter;
+  Service.RegisterRepository<IOwner>(OwnerWrites); Service.RegisterRepository<IPet>(PetWrites);
+  Service.RegisterRepository<IVisit>(VisitWrites); Service.RegisterRepository<IPetType>(TypeWrites);
+  Service.RegisterRepository<IVet>(VetWrites);
+end;
+procedure RegisterShopRepositories(const Service: TPersistenceService);
+begin
+  RegisterShopRepositories(Service, NewOwnerRepository(), NewPetRepository(), NewVisitRepository(), NewPetTypeRepository(), NewVetRepository());
+end;
+
 constructor TVet.Create; begin inherited Create(); FId := IntHolder(); FFirstName := StringHolder(); FLastName := StringHolder(); end;
 function TVet.IsDirty: Boolean; begin Result := FId.IsDirty() or FFirstName.IsDirty() or FLastName.IsDirty(); end;
 procedure TVet.CommitFields; begin FId.Commit(); FFirstName.Commit(); FLastName.Commit(); end;
@@ -261,6 +326,7 @@ function TSpecialty.GetName: string; begin Result := FName.Value; end;
 procedure TSpecialty.SetName(const Value: string); begin FName.Assign(Value); end;
 procedure TSpecialty.Load(Id: Int64; const Name: string); begin FId.Load(Id,False); FName.Load(Name,False); end;
 function NewVetRepository: IVetRepository; begin Result := TVetRepository.Create(); end;
+function NewVet: IVet; begin Result := TVet.Create(); end;
 function TVetRepository.FindAll: TVetArray;
 var Rows: TSqlRowSet; Row: TSqlRow; Id: Int64; FirstName, LastName: string; Item: TVet; N: Int; Args: TSqlParamArray;
 begin

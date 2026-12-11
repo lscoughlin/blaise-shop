@@ -56,7 +56,24 @@ type
     procedure Delete(const Entity: T);
   end;
 
-  IPersistenceService = interface
+  ERepositoryRegistration = class(Exception);
+  TRepositoryKey<T> = class
+    static var Slot: Int;
+    static function Key: Pointer;
+  end;
+  TRepositoryEntry = class
+    Key: Pointer;
+  end;
+  TRepositoryEntry<T> = class(TRepositoryEntry)
+    Value: IRepository<T>;
+  end;
+  { Registrations are configured before this service is shared by requests. }
+  TPersistenceService = class
+  private
+    FRepositories: TList<TRepositoryEntry>;
+  public
+    constructor Create;
+    procedure RegisterRepository<T>(const Repository: IRepository<T>);
     function GetRepository<T>: IRepository<T>;
   end;
 
@@ -85,6 +102,38 @@ implementation
 
 threadvar CurrentTransaction: TSqlTransaction;
 threadvar CurrentBoundary: TRepositoryTransaction;
+
+type TRepositoryImplementationMarker = class end;
+
+static function TRepositoryKey<T>.Key: Pointer;
+begin Result := @Slot; end;
+
+constructor TPersistenceService.Create;
+begin inherited Create(); FRepositories := TList<TRepositoryEntry>.Create(); end;
+
+procedure TPersistenceService.RegisterRepository<T>(const Repository: IRepository<T>);
+var I: Int; Entry: TRepositoryEntry<T>;
+begin
+  if Repository = nil then raise ERepositoryRegistration.Create('Cannot register a nil repository');
+  for I := 0 to FRepositories.Count - 1 do
+    if FRepositories[I].Key = TRepositoryKey<T>.Key() then
+      raise ERepositoryRegistration.Create('Repository already registered');
+  Entry := TRepositoryEntry<T>.Create();
+  Entry.Key := TRepositoryKey<T>.Key(); Entry.Value := Repository;
+  FRepositories.Add(Entry);
+end;
+
+function TPersistenceService.GetRepository<T>: IRepository<T>;
+var I: Int; Entry: TRepositoryEntry<T>; Base: TRepositoryEntry;
+begin
+  for I := 0 to FRepositories.Count - 1 do
+    if FRepositories[I].Key = TRepositoryKey<T>.Key() then
+    begin
+      Base := FRepositories[I]; Entry := TRepositoryEntry<T>(Base);
+      Exit(Entry.Value);
+    end;
+  raise ERepositoryRegistration.Create('Repository not registered');
+end;
 
 constructor ValueHolder<T>.Create(const EqualValues: TEqualValues<T>);
 begin
