@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project><name>shop-persistence</name><version>0.1.0-SNAPSHOT</version><build><packaging>library</packaging><compilerOptions><option>--no-incremental</option></compilerOptions><unitPaths><path>../../../blaise-sql/src/main/pascal</path><path>../repository/src/main/pascal</path></unitPaths></build><test><framework>blaise</framework><testSource>TestRunner.pas</testSource></test><moduleDependencies><module>../repository</module></moduleDependencies></project>
