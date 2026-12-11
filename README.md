@@ -94,14 +94,14 @@ temporary TLS credentials, and ephemeral ports. See the
 
 ## Sibling libraries
 
-The backend stack options live in directories alongside `blaise-shop/`.
-These links point to the sibling checkouts in the local workspace.
+Clone these GitHub repositories alongside `blaise-shop/` using the
+repository names as directory names.
 
-| Directory | Role |
+| Repository | Role |
 | --- | --- |
-| [`../blaise-di/`](../blaise-di/) | Dependency injection |
-| [`../http2/`](../http2/) | HTTP components used by the resource library |
-| [`../blaise-sql/`](../blaise-sql/) | SQL client and transaction interfaces |
-| [`../blaise-sql-pgsql/`](../blaise-sql-pgsql/) | PostgreSQL driver |
-| [`../slog-api/`](../slog-api/) | Logging API |
-| [`../slog-slog/`](../slog-slog/) | Logging backend |
+| [blaise-di](https://github.com/lscoughlin/blaise-di) | Dependency injection |
+| [http2](https://github.com/lscoughlin/http2) | HTTP components used by the resource library |
+| [blaise-sql](https://github.com/lscoughlin/blaise-sql) | SQL client and transaction interfaces |
+| [blaise-sql-pgsql](https://github.com/lscoughlin/blaise-sql-pgsql) | PostgreSQL driver |
+| [slog-api](https://github.com/lscoughlin/slog-api) | Logging API |
+| [slog-slog](https://github.com/lscoughlin/slog-slog) | Logging backend |
