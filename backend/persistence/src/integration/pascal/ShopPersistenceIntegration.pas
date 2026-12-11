@@ -1,0 +1,57 @@
+program ShopPersistenceIntegration;
+
+{ Run against a migrated disposable database with SHOP_PG_HOST, SHOP_PG_PORT,
+  SHOP_PG_USER, SHOP_PG_PASSWORD and SHOP_PG_DATABASE set. }
+uses SysUtils, Sql.Client, Sql.Types, Sql.Pgsql, Pgsql.Proto.Startup,
+  Shop.Repository, Shop.Persistence;
+
+var Params: TPgsqlConnectionParams; Connector: TPgsqlDriverConnector;
+  Acquire: TAcquireConnection; Boundary: TRepositoryTransaction;
+  Owners: IOwnerRepository; Pets: IPetRepository; Types: IPetTypeRepository;
+  Owner: IOwner; Pet, Loaded: IPet; TypeList: TPetTypeArray;
+  OwnerId, PetId: Int64;
+
+procedure Check(Condition: Boolean; const Message: string);
+begin if not Condition then raise Exception.Create(Message); end;
+
+begin
+  Params.Host := GetEnvironmentVariable('SHOP_PG_HOST');
+  Params.Port := StrToInt(GetEnvironmentVariable('SHOP_PG_PORT'));
+  Params.User := GetEnvironmentVariable('SHOP_PG_USER');
+  Params.Password := GetEnvironmentVariable('SHOP_PG_PASSWORD');
+  Params.Database := GetEnvironmentVariable('SHOP_PG_DATABASE');
+  Params.SslMode := smDisable; Params.ConnectTimeoutMs := 10000;
+  Params.RequireChannelBinding := False;
+  Connector := TPgsqlDriverConnector.Create(Params, nil);
+  Acquire := function(const Operation: TSqlOperation): TSqlConnection
+    begin Result := SqlConnect(Connector, Operation); end;
+  Owners := NewOwnerRepository(); Pets := NewPetRepository(); Types := NewPetTypeRepository();
+  Boundary := TRepositoryTransaction.Create(Acquire, SqlNoDeadline());
+  try
+    TypeList := Types.FindAll(); Check(Length(TypeList) > 0, 'seeded pet type required');
+    Owner := NewOwner(); Owner.FirstName := 'Rollback'; Owner.LastName := 'Integration';
+    Owner.Address := 'Test street'; Owner.City := 'Test'; Owner.Telephone := '123';
+    Owners.Insert(Owner); OwnerId := Owner.Id; Check(OwnerId > 0, 'owner id');
+    Check(not Owner.IsDirty(), 'owner clean after successful write');
+    Owner.City := 'Changed'; Owners.Update(Owner); Owner.City := 'Test'; Owners.Update(Owner);
+    Pet := NewPet(); Pet.OwnerId := OwnerId; Pet.TypeId := TypeList[0].Id; Pet.Name := 'Integration';
+    Pet.ClearBirthDate(); Pets.Insert(Pet); PetId := Pet.Id;
+    Loaded := Pets.FindByOwnerAndId(OwnerId,PetId);
+    Check(Loaded <> nil, 'pet readable in transaction'); Check(Loaded.BirthDateIsNull(), 'SQL null round trip');
+    Loaded.BirthDate := '2020-01-02'; Pets.Update(Loaded); Loaded.ClearBirthDate(); Pets.Update(Loaded);
+    Check(not Loaded.IsDirty(), 'second update staged');
+    Boundary.Rollback();
+  except
+    Boundary.Rollback(); raise;
+  end;
+  Check(Owner.Id = 0, 'rolled back generated owner id');
+  Boundary := TRepositoryTransaction.Create(Acquire, SqlNoDeadline());
+  try
+    Check(Owners.FindById(OwnerId) = nil, 'owner rollback');
+    Check(Pets.FindByOwnerAndId(OwnerId,PetId) = nil, 'pet rollback');
+    Boundary.Rollback();
+  except
+    Boundary.Rollback(); raise;
+  end;
+  WriteLn('Shop persistence integration passed');
+end.
