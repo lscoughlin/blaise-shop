@@ -9,8 +9,10 @@ const { spawn, execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { chromium } = require('playwright');
 
-const types = [{ id: 1, isNew: false, name: 'cat' }, { id: 2, isNew: false, name: 'dog' }];
-const owners = [{ id: 1, isNew: false, firstName: 'George', lastName: 'Franklin', address: 'Main', city: 'Madison', telephone: '123', pets: [{ id: 1, isNew: false, name: 'Leo', birthDate: '2020/01/01', type: types[0], visits: [] }] }];
+const external = process.env.SHOP_E2E_FRONTEND_URL;
+const fixture = external ? null : require('../../backend/petshop/src/test/resources/contract/clinic.json');
+const types = fixture && fixture.types;
+const owners = fixture && [structuredClone(fixture.owner)];
 let lastPetBody;
 const api = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
@@ -19,9 +21,9 @@ const api = http.createServer(async (req, res) => {
   const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(status === 204 ? undefined : JSON.stringify(data)); };
   const parts = u.pathname.split('/');
   if (u.pathname === '/api/owners' && req.method === 'GET') return send(200, owners.filter(o => o.lastName.startsWith(u.searchParams.get('lastName') || '')));
-  if (u.pathname === '/api/owners' && req.method === 'POST') { if (!body.firstName) return send(400, { fieldErrors: { firstName: { field: 'firstName', message: 'First name is required' } } }); const owner = { ...body, id: owners.length + 1, isNew: false, pets: [] }; owners.push(owner); return send(201, owner); }
+  if (u.pathname === '/api/owners' && req.method === 'POST') { if (!body.firstName) return send(400, fixture.validationError); const owner = { ...body, id: owners.length + 1, isNew: false, pets: [] }; owners.push(owner); return send(201, owner); }
   if (u.pathname === '/api/pettypes') return send(200, types);
-  if (u.pathname === '/api/vets') return send(200, [{ id: 1, isNew: false, firstName: 'Helen', lastName: 'Leary', specialties: [{ id: 1, isNew: false, name: 'radiology' }] }]);
+  if (u.pathname === '/api/vets') return send(200, fixture.vets);
   const owner = owners.find(o => o.id === Number(parts[3]));
   if (parts[2] === 'owner' && owner && req.method === 'GET') return send(200, owner);
   if (parts[2] === 'owners' && owner && parts.length === 4 && req.method === 'PUT') { Object.assign(owner, body, { id: owner.id, isNew: false }); return send(200, owner); }
@@ -34,7 +36,6 @@ const api = http.createServer(async (req, res) => {
 });
 
 (async () => {
-  const external = process.env.SHOP_E2E_FRONTEND_URL;
   let base = external && external.replace(/\/$/, '');
   let server;
   if (!external) {
@@ -57,9 +58,14 @@ const api = http.createServer(async (req, res) => {
     await page.getByRole('button', { name: 'Find Owner' }).click();
     await page.getByText(process.env.SHOP_E2E_SEED_OWNER || 'George Franklin', { exact: true }).click();
     await page.getByText('Pets and Visits').waitFor();
+    if (!external) {
+      await page.getByText(fixture.owner.pets[0].name, { exact: true }).waitFor();
+      await page.getByText(fixture.owner.pets[0].visits[0].description, { exact: true }).waitFor();
+    }
     await page.goto(base + '/owners/new');
     await page.getByRole('button', { name: 'Add Owner' }).click();
     await page.locator('.has-error').first().waitFor();
+    if (!external) await page.getByText(fixture.validationError.fieldErrors.firstName.message).waitFor();
     const unique = randomUUID().replace(/-/g, '').slice(0, 12);
     const lastName = `Test${unique}`;
     for (const [field, value] of Object.entries({ firstName: 'Ada', lastName, address: 'Street', city: 'London', telephone: '12345' })) await page.locator(`[name=${field}]`).fill(value);
@@ -77,16 +83,19 @@ const api = http.createServer(async (req, res) => {
     assert.ok(options.length >= 2, 'at least two seeded pet types are required');
     await page.locator('[name=typeId]').selectOption(options[0].value);
     await page.getByRole('button', { name: 'Add Pet' }).click();
+    await page.waitForURL('**' + ownerPath);
     await page.getByText('Fido').waitFor();
     await page.getByText('Edit Pet').click();
     await page.locator('[name=name]').fill('Fido edited');
     await page.getByRole('button', { name: 'Update Pet' }).click();
+    await page.waitForURL('**' + ownerPath);
     await page.getByText('Fido edited').waitFor();
     if (!external) assert.equal(String(lastPetBody.typeId), options[0].value);
     await page.reload(); await page.getByText(options[0].label, { exact: true }).waitFor();
     await page.getByText('Edit Pet').click();
     await page.locator('[name=typeId]').selectOption(options[1].value);
     await page.getByRole('button', { name: 'Update Pet' }).click();
+    await page.waitForURL('**' + ownerPath);
     await page.getByText(options[1].label, { exact: true }).waitFor();
     if (!external) assert.equal(String(lastPetBody.typeId), options[1].value);
     await page.reload(); await page.getByText(options[1].label, { exact: true }).waitFor();
