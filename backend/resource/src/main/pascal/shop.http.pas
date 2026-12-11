@@ -15,7 +15,7 @@ function NewHttpHandler(MaxBodyBytes: Int; const Router: IRouter; const Observer
 
 implementation
 
-uses SysUtils, Streams, Uuid;
+uses SysUtils, Streams, Uuid, Json.Types;
 
 type
   EBodyTooLarge = class(Exception);
@@ -50,6 +50,27 @@ begin
   Res.Body := TMemoryInputStream.Create('{"fieldErrors":{},"message":"' + Message + '"}');
 end;
 
+procedure ExpectedErrorResponse(var Res: THttpResponse; Error: EHttpError);
+var Body, Fields, FieldError: TJSONObject;
+begin
+  Body := TJSONObject.Create();
+  Fields := TJSONObject.Create();
+  if Error.FieldName <> '' then
+  begin
+    FieldError := TJSONObject.Create();
+    FieldError.Add('field', Error.FieldName);
+    FieldError.Add('message', Error.Message);
+    Fields.Add(Error.FieldName, FieldError);
+  end;
+  Body.Add('fieldErrors', Fields);
+  Body.Add('message', Error.Message);
+  if Res.Body <> nil then try Res.Body.Close() except end;
+  Res := THttpResponse.Create();
+  Res.StatusCode := Error.StatusCode;
+  Res.SetHeader('Content-Type', 'application/json; charset=utf-8');
+  Res.Body := TMemoryInputStream.Create(Body.AsJSON());
+end;
+
 procedure THandler.Handle(const Exchange: THttpExchange);
 var Req: THttpRequest; Res: THttpResponse; Scope: TObject; Id, Method, Phase, Data: string; Failed: Boolean;
     U: TUuid; I, Sent, N, SentStatus: Int; Output: IOutputStream; Input: IInputStream;
@@ -74,6 +95,7 @@ begin
     except
       on E: EBodyTooLarge do begin Failed := True; ErrorResponse(Res, 413, 'Request body too large') end;
       on E: EBadRequest do begin Failed := True; ErrorResponse(Res, 400, 'Bad request') end;
+      on E: EHttpError do begin Failed := True; ExpectedErrorResponse(Res, E) end;
       on E: Exception do begin Failed := True; Phase := 'dispatch'; ErrorResponse(Res, 500, 'Internal server error') end;
     end;
     if Failed then begin

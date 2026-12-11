@@ -120,10 +120,34 @@ $$;
 CREATE CONSTRAINT TRIGGER shop_e2e_commit_failure
   AFTER INSERT ON owners DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION shop_e2e_commit_failure();
+
+CREATE FUNCTION shop_e2e_pet_commit_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.name = 'ShopPetCommitFailure' THEN
+    RAISE EXCEPTION 'injected pet commit failure';
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE CONSTRAINT TRIGGER shop_e2e_pet_commit_failure
+  AFTER UPDATE ON pets DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION shop_e2e_pet_commit_failure();
 SQL
 request_id=$(python3 scripts/test-http.py "$origin" "$temp/cert.pem" --commit-failure)
 rg -F "$request_id" "$temp/backend.log" | rg 'operation=commit outcome=failed' >/dev/null
+rg -F "$request_id" "$temp/backend.log" | rg 'Owner creation failed' >/dev/null
 rg -F "$request_id" "$temp/backend.log" | rg 'status=500' >/dev/null
+pet_ids=$(python3 scripts/test-http.py "$origin" "$temp/cert.pem" \
+  --pet-commit-failure "$(cat "$temp/owner-id")")
+read -r missing_pet_id failed_pet_id <<EOF
+$pet_ids
+EOF
+rg -F "$failed_pet_id" "$temp/backend.log" | rg 'Pet update failed' >/dev/null
+rg -F "$failed_pet_id" "$temp/backend.log" | rg 'operation=commit outcome=failed' >/dev/null
+if rg -F "$missing_pet_id" "$temp/backend.log" | rg -q 'Pet update failed'; then
+  printf 'The expected pet 404 was logged as an unexpected update failure\n' >&2
+  exit 1
+fi
 if rg -q 'shop-e2e-test|ShopCommitFailure|0123456789|5 Test Lane' "$temp/backend.log"; then
   printf 'A sensitive test value appeared in observer logs\n' >&2
   exit 1

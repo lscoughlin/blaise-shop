@@ -66,18 +66,45 @@ type
   end;
   TRepositoryEntry<T> = class(TRepositoryEntry)
     Value: IRepository<T>;
+    constructor Create(const Repository: IRepository<T>);
   end;
+  TAcquireConnection = reference to function(const Operation: TSqlOperation): TSqlConnection;
+  TPersistenceService = class;
+  TWriteKind = (wkInsert, wkUpdate, wkDelete);
+  TRepositoryWrite = reference to procedure;
+  TPendingWrite = class
+    Execute: TRepositoryWrite;
+  end;
+
+  TPersistenceEvent = class
+  private
+    FService: TPersistenceService;
+    FWrites: TList<TPendingWrite>;
+    FClosed: Boolean;
+    constructor Create(Service: TPersistenceService);
+    procedure Enqueue<T>(Kind: TWriteKind; const Entity: T);
+    procedure Flush;
+    procedure Close;
+  public
+    procedure Insert<T>(const Entity: T);
+    procedure Update<T>(const Entity: T);
+    procedure Delete<T>(const Entity: T);
+  end;
+  TPersistenceAction = reference to procedure(Event: TPersistenceEvent);
+
   { Registrations are configured before this service is shared by requests. }
   TPersistenceService = class
   private
     FRepositories: TList<TRepositoryEntry>;
+    FAcquire: TAcquireConnection;
   public
-    constructor Create;
+    constructor Create(const Acquire: TAcquireConnection = nil;
+      const Repositories: TList<TRepositoryEntry> = nil);
+    procedure RegisterEntry(const Entry: TRepositoryEntry);
+    procedure Invoke(const Action: TPersistenceAction);
     procedure RegisterRepository<T>(const Repository: IRepository<T>);
     function GetRepository<T>: IRepository<T>;
   end;
-
-  TAcquireConnection = reference to function(const Operation: TSqlOperation): TSqlConnection;
 
   ERepositoryTransaction = class(Exception);
 
@@ -105,22 +132,123 @@ threadvar CurrentBoundary: TRepositoryTransaction;
 
 type TRepositoryImplementationMarker = class end;
 
+constructor TPersistenceEvent.Create(Service: TPersistenceService);
+begin
+  inherited Create();
+  FService := Service;
+  FWrites := TList<TPendingWrite>.Create();
+end;
+
+procedure TPersistenceEvent.Enqueue<T>(Kind: TWriteKind; const Entity: T);
+var
+  Write: TPendingWrite;
+  Service: TPersistenceService;
+  Repository: IRepository<T>;
+  Target: T;
+begin
+  if FClosed then raise ERepositoryTransaction.Create('Persistence event has finished');
+  Service := FService;
+  Repository := Service.GetRepository<T>();
+  Target := Entity;
+  Write := TPendingWrite.Create();
+  Write.Execute := procedure
+    begin
+      case Kind of
+        wkInsert: Repository.Insert(Target);
+        wkUpdate: Repository.Update(Target);
+        wkDelete: Repository.Delete(Target);
+      end;
+    end;
+  FWrites.Add(Write);
+end;
+
+procedure TPersistenceEvent.Insert<T>(const Entity: T);
+begin
+  Enqueue<T>(wkInsert, Entity);
+end;
+
+procedure TPersistenceEvent.Update<T>(const Entity: T);
+begin
+  Enqueue<T>(wkUpdate, Entity);
+end;
+
+procedure TPersistenceEvent.Delete<T>(const Entity: T);
+begin
+  Enqueue<T>(wkDelete, Entity);
+end;
+
+procedure TPersistenceEvent.Flush;
+var I: Int;
+begin
+  FClosed := True;
+  for I := 0 to FWrites.Count - 1 do FWrites[I].Execute();
+end;
+
+procedure TPersistenceEvent.Close;
+begin
+  FClosed := True;
+  FWrites := nil;
+  FService := nil;
+end;
+
 static function TRepositoryKey<T>.Key: Pointer;
 begin Result := @Slot; end;
 
-constructor TPersistenceService.Create;
-begin inherited Create(); FRepositories := TList<TRepositoryEntry>.Create(); end;
+constructor TRepositoryEntry<T>.Create(const Repository: IRepository<T>);
+begin
+  inherited Create();
+  if Repository = nil then raise ERepositoryRegistration.Create('Cannot register a nil repository');
+  Key := TRepositoryKey<T>.Key();
+  Value := Repository;
+end;
+
+constructor TPersistenceService.Create(const Acquire: TAcquireConnection;
+  const Repositories: TList<TRepositoryEntry>);
+var I: Int;
+begin
+  inherited Create();
+  FRepositories := TList<TRepositoryEntry>.Create();
+  FAcquire := Acquire;
+  if Repositories <> nil then
+    for I := 0 to Repositories.Count - 1 do RegisterEntry(Repositories[I]);
+end;
+
+procedure TPersistenceService.Invoke(const Action: TPersistenceAction);
+var
+  Transaction: TRepositoryTransaction;
+  Event: TPersistenceEvent;
+begin
+  if Action = nil then raise ERepositoryTransaction.Create('Missing persistence action');
+  Event := TPersistenceEvent.Create(Self);
+  Transaction := TRepositoryTransaction.Create(FAcquire, SqlNoDeadline());
+  try
+    try
+      Action(Event);
+      Event.Flush();
+    except
+      try Transaction.Rollback() except end;
+      raise;
+    end;
+    Transaction.Commit();
+  finally
+    Event.Close();
+  end;
+end;
+
+procedure TPersistenceService.RegisterEntry(const Entry: TRepositoryEntry);
+var I: Int;
+begin
+  if (Entry = nil) or (Entry.Key = nil) then
+    raise ERepositoryRegistration.Create('Cannot register an untyped repository');
+  for I := 0 to FRepositories.Count - 1 do
+    if FRepositories[I].Key = Entry.Key then
+      raise ERepositoryRegistration.Create('Repository already registered');
+  FRepositories.Add(Entry);
+end;
 
 procedure TPersistenceService.RegisterRepository<T>(const Repository: IRepository<T>);
-var I: Int; Entry: TRepositoryEntry<T>;
 begin
-  if Repository = nil then raise ERepositoryRegistration.Create('Cannot register a nil repository');
-  for I := 0 to FRepositories.Count - 1 do
-    if FRepositories[I].Key = TRepositoryKey<T>.Key() then
-      raise ERepositoryRegistration.Create('Repository already registered');
-  Entry := TRepositoryEntry<T>.Create();
-  Entry.Key := TRepositoryKey<T>.Key(); Entry.Value := Repository;
-  FRepositories.Add(Entry);
+  RegisterEntry(TRepositoryEntry<T>.Create(Repository));
 end;
 
 function TPersistenceService.GetRepository<T>: IRepository<T>;

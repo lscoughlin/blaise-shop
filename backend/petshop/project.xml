@@ -10,6 +10,8 @@
       <path>../persistence/src/main/pascal</path>
       <path>../../../http2/common/src/main/pascal</path>
       <path>../../../blaise-sql/src/main/pascal</path>
+      <path>../../../slog-api/src/main/pascal</path>
+      <path>../../../blaise-di/src/main/pascal</path>
     </unitPaths>
   </build>
   <moduleDependencies>

@@ -51,47 +51,44 @@ entity type. Entity-specific interfaces can expose queries such as
   `NULL`.
 - `Delete` removes the row identified by the entity's primary key.
 
-`TPersistenceService.GetRepository<T>()` provides the registered
-write repository for an entity type. The concrete service exposes the
-generic lookup because the compiler does not dispatch generic methods
-through interfaces. The backend resolves the query interfaces through
-`blaise-di` and registers typed write adapters for those same
-repositories. The repositories use the `blaise-sql` client and the
-PostgreSQL driver.
+The persistence service receives a list of typed repository
+registrations from the container. Each registration carries its
+entity type, which selects the repository for an event's
+`Insert<T>`, `Update<T>`, or `Delete<T>`. The write adapters use
+the same repositories that the container supplies to resource
+constructors for queries. The repositories use the `blaise-sql`
+client and the PostgreSQL driver.
 
 ## Resource-owned transactions
 
-In `Bind`, each `IWebResource` attaches a transaction filter to the
-routes it owns. It registers that filter first among its own filters
-so the transaction covers the resource's filters and handler. A mounted
-subresource binds the transaction filter for its own routes. The
-resource that owns the selected route opens the transaction after any
-global filters let dispatch proceed.
-
-The filter opens one database transaction and stores it in a Blaise
-application `threadvar` before calling `Next(Request, Response)`.
+Each handler that needs the database runs its work inside
+`TPersistenceService.Invoke`. Each invocation opens one database
+transaction and stores it in a Blaise application `threadvar` before
+giving the callback a `TPersistenceEvent`. The event queues entity
+actions in the order the callback requests them.
 Every repository operation requires an active transaction and fails
 immediately if the `threadvar` has none.
 
-Each repository executes its SQL directly against the shared transaction
-when called. A later call within the same boundary can read the effects
-of an earlier write. Single-entity and batch writes use the same
-transaction. Blaise application `threadvar` storage is fibre-local,
+Queries execute against the active transaction. Queued actions execute
+against that same transaction at flush time. Blaise application
+`threadvar` storage is fibre-local,
 so repository calls that rely on the request transaction stay in the
 request's execution context.
 
-If `Next` raises an exception, the filter rolls back and propagates
-the failure so the server can produce an HTTP 500 response. If `Next`
-returns normally, the sample filter commits below HTTP 400 and rolls
-back for 4xx or 5xx responses. This policy also applies
-when downstream code catches an exception and returns a response.
+When the callback returns normally, `Invoke` flushes the queued actions
+and commits. If the callback or flush raises, `Invoke` rolls back and
+propagates the error. A commit failure also propagates to the caller.
+Generated values are available when `Invoke` returns successfully.
+Expected validation and missing-entity errors reach the HTTP adapter
+after rollback and become JSON 400 or 404 responses. Owner creation
+and pet updates log unexpected exceptions. Owner creation returns a
+generic JSON 500. Pet updates return an empty 500 response.
 
-The filter clears the `threadvar` when it exits, including when
-finalizing the transaction fails. The server sends the response after
-the [filter chain](../resource/readme.md#filters) has finished and the
-transaction has been finalized.
+The persistence service clears the `threadvar` when it finishes,
+including when finalizing the transaction fails. The server sends the
+response after the handler and the [filter chain](../resource/readme.md#filters)
+have returned.
 
-For example, a handler can update an owner's address and insert a pet
-through two repositories. Both calls execute against the same
-transaction. If inserting the pet raises an exception that reaches
-the transaction filter, the filter rolls back the address update too.
+For example, a handler can queue an owner's address update and a pet
+insert through the same event. If the insert fails during flush,
+`Invoke` rolls back the address update too.

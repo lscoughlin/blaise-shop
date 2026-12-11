@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--read-owner", type=int)
     parser.add_argument("--ids-file")
     parser.add_argument("--commit-failure", action="store_true")
+    parser.add_argument("--pet-commit-failure", type=int, metavar="OWNER_ID")
     args = parser.parse_args()
     context = ssl.create_default_context(cafile=args.ca)
     fixture_path = (
@@ -27,7 +28,7 @@ def main():
     )
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
 
-    def request(method, path, status, data=None):
+    def request(method, path, status, data=None, *, empty_body=False):
         body = json.dumps(data).encode() if data is not None else None
         message = urllib.request.Request(
             args.origin + path,
@@ -44,7 +45,7 @@ def main():
             assert response.status == status, (method, path, response.status, payload)
             identifier = response.headers["X-Request-ID"]
             assert uuid.UUID(identifier), (method, path, identifier)
-            if status == 204:
+            if status == 204 or empty_body:
                 assert payload == b"", (method, path, payload)
                 return None, identifier
             assert response.headers.get_content_type() == "application/json", (method, path)
@@ -69,8 +70,26 @@ def main():
         }
         error, request_id = request("POST", "/api/owners", 500, data)
         assert error["fieldErrors"] == {}
+        assert error["error"] == "Internal server error"
         assert get("/api/owners?lastName=ShopCommitFailure") == []
         print(request_id)
+        return
+
+    if args.pet_commit_failure:
+        owner_id = args.pet_commit_failure
+        previous = get(f"/api/owner/{owner_id}")["pets"][0]
+        pet_id = previous["id"]
+        path = f"/api/owners/{owner_id}/pets/{pet_id}"
+        data = {
+            "name": "ShopPetCommitFailure",
+            "typeId": previous["type"]["id"],
+            "birthDate": previous["birthDate"],
+        }
+        error, missing_id = request("PUT", f"/api/owners/{owner_id + 10000000}/pets/{pet_id}", 404, data)
+        assert error["message"] == "Pet not found for owner"
+        _, failure_id = request("PUT", path, 500, data, empty_body=True)
+        assert get(path) == previous
+        print(missing_id, failure_id)
         return
 
     request("GET", "/ready", 204)

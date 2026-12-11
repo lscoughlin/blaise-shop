@@ -63,13 +63,10 @@ interface. Authentication can return an HTTP response before the
 resource opens a transaction. If debug logging should include requests
 that authentication stops, register it before authentication.
 
-Each `IWebResource` binds its transaction filter to the routes it owns.
-For a route served by a subresource, the subresource sets the
-transaction boundary. The filter wraps the resource's downstream work
-and finishes the transaction before the server sends the response.
-Handlers and filters complete any database work needed for the response
-before they return, including any work required to prepare a streamed
-response body.
+Handlers open their own transaction boundary through the persistence
+service after request filters permit dispatch. Handlers complete the
+database work needed for the response before the invocation returns,
+including any work required to prepare a streamed response body.
 See [resource-owned transactions](../repository/readme.md#resource-owned-transactions).
 
 ## Routing
@@ -98,10 +95,10 @@ register specific routes before catch-all routes.
 function TMyResource.Bind(Routing: TRouting): IWebResource;
 begin
   Routing
-    .Get('/myresource/{id}', MyResourceHandler)
-    .Post('/myresource/{id}/{code}', MyResourceHandler)
-    .Get('/myresource/{stuff:.*}', MyResourceHandler)
-    .Delete('/myresource/{id}', MyResourceHandler);
+    .Get('/myresource/{id}', @Self.MyResourceHandler)
+    .Post('/myresource/{id}/{code}', @Self.MyResourceHandler)
+    .Get('/myresource/{stuff:.*}', @Self.MyResourceHandler)
+    .Delete('/myresource/{id}', @Self.MyResourceHandler);
   Result := Self;
 end;
 ```

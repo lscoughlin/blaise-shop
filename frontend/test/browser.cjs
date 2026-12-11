@@ -87,6 +87,13 @@ const api = http.createServer(async (req, res) => {
     await page.getByText('Fido').waitFor();
     await page.getByText('Edit Pet').click();
     await page.locator('[name=name]').fill('Fido edited');
+    const editUrl = page.url();
+    await page.route('**/api/owners/*/pets/*', route => route.fulfill({ status: 500 }), { times: 1 });
+    await Promise.all([
+      page.waitForEvent('console', { predicate: msg => msg.text().startsWith('ERROR?!...') }),
+      page.getByRole('button', { name: 'Update Pet' }).click()
+    ]);
+    assert.equal(page.url(), editUrl);
     await page.getByRole('button', { name: 'Update Pet' }).click();
     await page.waitForURL('**' + ownerPath);
     await page.getByText('Fido edited').waitFor();

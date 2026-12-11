@@ -3,7 +3,8 @@ program BlaiseShop;
 uses SysUtils, Async.Fibers, Blaise.Di, Blaise.Di.Observer, Http2.Server,
   Slog.Api, Slog.Config, Slog.Log, Sql.Client, Sql.Config, Sql.Observability,
   Sql.Pgsql, Sql.Pool, Sql.Types, Shop.Application, Shop.Config, Shop.Http,
-  Shop.Observability, Shop.Persistence, Shop.Petshop, Shop.Repository, Shop.Resource;
+  Shop.Observability, Shop.Persistence, Shop.Petshop, Shop.Repository, Shop.Resource,
+  Generics.Collections;
 
 type TSignalHandler = procedure(Number: Int32); cdecl;
 
@@ -11,6 +12,31 @@ function SetSignal(Number: Int32; Handler: TSignalHandler): Pointer;
   cdecl; external 'c' name 'signal';
 
 var StopRequested: Int32;
+
+function OwnerEntry(Container: TContainer): TRepositoryEntry;
+begin
+  Result := OwnerRepositoryEntry(Container.InstanceOf<IOwnerRepository>());
+end;
+
+function PetEntry(Container: TContainer): TRepositoryEntry;
+begin
+  Result := PetRepositoryEntry(Container.InstanceOf<IPetRepository>());
+end;
+
+function VisitEntry(Container: TContainer): TRepositoryEntry;
+begin
+  Result := VisitRepositoryEntry(Container.InstanceOf<IVisitRepository>());
+end;
+
+function PetTypeEntry(Container: TContainer): TRepositoryEntry;
+begin
+  Result := PetTypeRepositoryEntry(Container.InstanceOf<IPetTypeRepository>());
+end;
+
+function VetEntry(Container: TContainer): TRepositoryEntry;
+begin
+  Result := VetRepositoryEntry(Container.InstanceOf<IVetRepository>());
+end;
 
 procedure StopSignal(Number: Int32); cdecl;
 begin
@@ -33,7 +59,7 @@ var
   Pool: TSqlPool;
   ObservedPool: TSqlObservedPool;
   Target: TSqlObservationTarget;
-  Services: TPetshopServices;
+  PetshopLogger: TLogger;
   Acquire: TAcquireConnection;
   Probe: TSqlConnection;
   Operation: TSqlOperation;
@@ -67,7 +93,8 @@ begin
       end;
       Phase := 'database pool';
       Pool := SqlCreatePool(Config.Database);
-      Services := TPetshopServices.Create();
+      PetshopLogger := Logger;
+      if LogFactory <> nil then PetshopLogger := LogFactory.Logger('shop.petshop');
       if Config.ObserveSql and (LogFactory <> nil) then
       begin
         Target.SystemName := 'postgresql';
@@ -80,7 +107,6 @@ begin
       else
         Acquire := function(const RequestOperation: TSqlOperation): TSqlConnection
           begin Result := Pool.Acquire(RequestOperation); end;
-      Services.Acquire := Acquire;
       Operation := SqlDeadline(MonotonicNowNs() + 5000000000);
       Probe := Acquire(Operation);
       Probe.Close();
@@ -98,20 +124,25 @@ begin
           Builder.RegisterInstance<IVisitRepository>(NewVisitRepository());
           Builder.RegisterInstance<IPetTypeRepository>(NewPetTypeRepository());
           Builder.RegisterInstance<IVetRepository>(NewVetRepository());
+          Builder.RegisterInstance<TLogger>(PetshopLogger);
+          Builder.RegisterFactory<TRepositoryEntry>(@OwnerEntry);
+          Builder.RegisterFactory<TRepositoryEntry>(@PetEntry);
+          Builder.RegisterFactory<TRepositoryEntry>(@VisitEntry);
+          Builder.RegisterFactory<TRepositoryEntry>(@PetTypeEntry);
+          Builder.RegisterFactory<TRepositoryEntry>(@VetEntry);
+          Builder.RegisterFactory<TPersistenceService>(
+            function(Container: TContainer): TPersistenceService
+            var Entries: TList<TRepositoryEntry>;
+            begin
+              Entries := Container.ListOf<TRepositoryEntry>();
+              Result := TPersistenceService.Create(Acquire, Entries);
+            end);
         end,
         procedure(Container: TContainer; Routing: TRouting)
         begin
-          Services.Owners := Container.InstanceOf<IOwnerRepository>();
-          Services.Pets := Container.InstanceOf<IPetRepository>();
-          Services.Visits := Container.InstanceOf<IVisitRepository>();
-          Services.PetTypes := Container.InstanceOf<IPetTypeRepository>();
-          Services.Vets := Container.InstanceOf<IVetRepository>();
-          Services.Repositories := TPersistenceService.Create();
-          RegisterShopRepositories(Services.Repositories, Services.Owners, Services.Pets,
-            Services.Visits, Services.PetTypes, Services.Vets);
           Routing.Get('/ready', procedure(Request: THttpRequest; Response: THttpResponse)
             begin Health(Request, Response); end);
-          BindPetshop(Routing, Services);
+          BindPetshop(Routing, Container);
         end, DiObserver, HttpObserver);
       WriteLn('SHOP_READY ', App.BoundPort());
       try Logger.At(llInfo).Log('listener ready port=%d', [App.BoundPort()]) except end;
@@ -143,7 +174,6 @@ begin
       try
         if App <> nil then App.ReleaseServices();
       finally
-        if Services <> nil then Services.Acquire := nil;
         if ObservedPool <> nil then ObservedPool.Close();
         if Pool <> nil then Pool.Close();
       end;

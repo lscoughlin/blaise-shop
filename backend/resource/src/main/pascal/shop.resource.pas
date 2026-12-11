@@ -6,6 +6,11 @@ uses SysUtils, Streams, Generics.Collections, Http2.Types;
 
 type
   EBadRequest = class(Exception);
+  EHttpError = class(Exception)
+    StatusCode: Int;
+    FieldName: string;
+    constructor Create(Code: Int; const Field, MessageText: string);
+  end;
   THttpRequest = class
   public
     Method, Path, RouteTemplate: string;
@@ -105,6 +110,13 @@ type
     Active, Called: Boolean;
     procedure Invoke(Request: THttpRequest; Response: THttpResponse);
   end;
+
+constructor EHttpError.Create(Code: Int; const Field, MessageText: string);
+begin
+  inherited Create(MessageText);
+  StatusCode := Code;
+  FieldName := Field;
+end;
 
 constructor THttpRequest.Create;
 begin
